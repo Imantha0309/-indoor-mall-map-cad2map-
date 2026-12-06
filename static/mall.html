@@ -250,6 +250,10 @@
       </div>
 
       <div class="toolbar-actions">
+        <a id="editSourceLink" class="tool-btn" href="/static/index.html" title="Back to CAD review/tagging" style="text-decoration:none;display:none">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Edit source
+        </a>
         <button id="editToggle" class="tool-btn" type="button" aria-pressed="false" title="Drag stores and resize with handles">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h5M16 6l3 3-7 7H9v-3l7-7z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Edit layout
@@ -351,8 +355,24 @@
             <div class="panel-unit" id="panelUnit">L2-00</div>
           </div>
           <div class="panel-section">
+            <div class="panel-label">Name</div>
+            <input id="editName" type="text" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit" placeholder="Store name">
+          </div>
+          <div class="panel-section">
+            <div class="panel-label">Unit code</div>
+            <input id="editUnit" type="text" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit" placeholder="L1-01">
+          </div>
+          <div class="panel-section">
             <div class="panel-label">Category</div>
-            <div class="panel-value" id="panelCategory"></div>
+            <select id="editCategory" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit">
+              <option>Fashion</option><option>Tech</option><option>Beauty</option><option>Food</option><option>Kids</option><option>Lifestyle</option><option>Services</option><option>Other</option>
+            </select>
+          </div>
+          <div class="panel-section">
+            <div class="panel-label">Icon</div>
+            <select id="editIcon" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit">
+              <option value="fashion">Fashion</option><option value="sports">Sports</option><option value="tech">Tech</option><option value="beauty">Beauty</option><option value="food">Food</option><option value="kids">Kids</option><option value="books">Books</option><option value="home">Home</option><option value="lifestyle">Lifestyle</option><option value="services">Services</option>
+            </select>
           </div>
           <div class="panel-section">
             <div class="panel-label">Opening hours</div>
@@ -406,7 +426,9 @@
       panX: 0,
       panY: 0,
       dragging: null, // {type:'pan'|'move'|'resize', ...}
-      routeTargetId: null
+      routeTargetId: null,
+      projectId: null,
+      saveTimer: null
     };
 
     const floors = ['L1', 'L2', 'L3'];
@@ -976,11 +998,14 @@
       const p = f.properties;
       panelEmpty.style.display = 'none';
       panelContent.style.display = 'block';
-      document.getElementById('panelName').textContent = p.name;
-      document.getElementById('panelUnit').textContent = p.unitCode;
-      document.getElementById('panelCategory').textContent = p.category;
+      document.getElementById('panelName').textContent = p.name || 'Unnamed store';
+      document.getElementById('panelUnit').textContent = p.unitCode || '';
+      const en = document.getElementById('editName'); if (en) en.value = p.name || '';
+      const eu = document.getElementById('editUnit'); if (eu) eu.value = p.unitCode || '';
+      const ec = document.getElementById('editCategory'); if (ec) ec.value = p.category || 'Fashion';
+      const ei = document.getElementById('editIcon'); if (ei) ei.value = p.iconType || 'fashion';
       document.getElementById('panelHours').textContent = p.hours || 'Hours not available';
-      document.getElementById('panelLocation').textContent = `${fmtFloor(p.floor)} Â· Unit ${p.unitCode}`;
+      document.getElementById('panelLocation').textContent = `${fmtFloor(p.floor)} · Unit ${p.unitCode || ''}`;
       document.getElementById('directionsNoteWrap').style.display = 'none';
       document.getElementById('directionsNote').textContent = '';
     }
@@ -989,6 +1014,39 @@
       panelContent.style.display = 'none';
       document.getElementById('directionsNoteWrap').style.display = 'none';
     }
+
+    // Panel editing
+    function updateSelectedStoreFromPanel() {
+      if (!state.selectedId) return;
+      const f = getStoreById(state.selectedId);
+      if (!f) return;
+      const p = f.properties;
+      const name = document.getElementById('editName')?.value ?? p.name;
+      const unit = document.getElementById('editUnit')?.value ?? p.unitCode;
+      const cat = document.getElementById('editCategory')?.value ?? p.category;
+      const icon = document.getElementById('editIcon')?.value ?? p.iconType;
+      p.name = name;
+      p.unitCode = unit;
+      p.category = cat;
+      p.iconType = icon;
+      document.getElementById('panelName').textContent = p.name || 'Unnamed store';
+      document.getElementById('panelUnit').textContent = p.unitCode || '';
+      document.getElementById('panelLocation').textContent = `${fmtFloor(p.floor)} · Unit ${p.unitCode || ''}`;
+      render();
+      // keep panel open (render rebuilt DOM)
+      openPanel(state.selectedId);
+      scheduleProjectSave('store edit');
+    }
+    ['editName','editUnit'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', updateSelectedStoreFromPanel);
+    });
+    ['editCategory','editIcon'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('change', updateSelectedStoreFromPanel);
+    });
 
     // Panel buttons
     document.getElementById('directionsBtn').addEventListener('click', () => {
@@ -1201,7 +1259,10 @@
     function onPointerUp(e) {
       if (!state.dragging) return;
       const d = state.dragging;
-      if (d.moved) suppressNextClick = true;
+      if (d.moved) {
+        suppressNextClick = true;
+        if (d.type === 'move' || d.type === 'resize') scheduleProjectSave('layout edit');
+      }
       state.dragging = null;
       mapViewport.classList.remove('panning');
     }
@@ -1329,23 +1390,84 @@
       });
     }
 
-    async function loadData() {
-      // Priority 1: built directory passed from CAD-to-Map via localStorage
+    function scheduleProjectSave(reason) {
+      if (!state.projectId) return;
+      clearTimeout(state.saveTimer);
+      statusText.textContent = `Saving (${reason})...`;
+      state.saveTimer = setTimeout(saveProjectDirectory, 1000);
+    }
+    async function saveProjectDirectory() {
+      if (!state.projectId || !state.data) return;
       try {
-        const params = new URLSearchParams(location.search);
-        if (params.get('source') === 'built') {
-          const raw = localStorage.getItem('cad2map_directory_geojson');
-          if (raw) {
-            const json = JSON.parse(raw);
+        const r = await fetch(`/api/projects/${encodeURIComponent(state.projectId)}`, {
+          method: 'PUT', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ directory: state.data, lastView: 'directory' })
+        });
+        const j = await r.json().catch(()=> ({}));
+        if (!r.ok) throw new Error(j.detail || 'Save failed');
+        statusText.textContent = 'Saved to project';
+      } catch (err) {
+        console.warn(err);
+        statusText.textContent = 'Save failed: ' + (err.message || err);
+      }
+    }
+
+    async function loadData() {
+      const params = new URLSearchParams(location.search);
+      const projectId = params.get('project') || localStorage.getItem('cad2map_last_project_id');
+
+      // Priority 1: project from disk (source of truth)
+      if (projectId && params.get('project')) {
+        try {
+          const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/directory.geojson`, { cache: 'no-store' });
+          if (res.ok) {
+            const json = await res.json();
             if (json && json.type === 'FeatureCollection' && Array.isArray(json.features)) {
               state.data = json;
-              statusText.textContent = 'Loaded built directory from CAD-to-Map';
+              state.projectId = projectId;
+              localStorage.setItem('cad2map_last_project_id', projectId);
+              const link = document.getElementById('editSourceLink');
+              if (link) { link.href = `/static/index.html?project=${encodeURIComponent(projectId)}&review=1`; link.style.display = 'inline-flex'; }
+              statusText.textContent = 'Loaded project directory';
             }
           }
-        }
-      } catch (err) { console.warn('Built data load failed', err); }
+        } catch (err) { console.warn('Project load failed', err); }
+      }
 
-      // Priority 2: load from mall-data.geojson file
+      // Priority 2: built directory passed from CAD-to-Map via localStorage
+      if (!state.data) {
+        try {
+          if (params.get('source') === 'built') {
+            const raw = localStorage.getItem('cad2map_directory_geojson');
+            if (raw) {
+              const json = JSON.parse(raw);
+              if (json && json.type === 'FeatureCollection' && Array.isArray(json.features)) {
+                state.data = json;
+                statusText.textContent = 'Loaded built directory from CAD-to-Map';
+              }
+            }
+          }
+        } catch (err) { console.warn('Built data load failed', err); }
+      }
+
+      // Priority 3: localStorage last project (refresh case)
+      if (!state.data && projectId) {
+        try {
+          const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/directory.geojson`, { cache: 'no-store' });
+          if (res.ok) {
+            const json = await res.json();
+            if (json && json.type === 'FeatureCollection' && Array.isArray(json.features)) {
+              state.data = json;
+              state.projectId = projectId;
+              const link = document.getElementById('editSourceLink');
+              if (link) { link.href = `/static/index.html?project=${encodeURIComponent(projectId)}&review=1`; link.style.display = 'inline-flex'; }
+              statusText.textContent = 'Loaded last project directory';
+            }
+          }
+        } catch (err) { console.warn('Last project load failed', err); }
+      }
+
+      // Priority 4: load from mall-data.geojson file
       if (!state.data) {
         try {
           const res = await fetch('./mall-data.geojson', { cache: 'no-store' });

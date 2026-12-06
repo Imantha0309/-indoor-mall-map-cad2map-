@@ -24,6 +24,10 @@
     drawPoints: [],
     tempDrawLayer: null,
     stagedFloors: loadStagedFloors(), // [{floor, features:[...], sourceFile}]
+    projectId: null,
+    projectName: '',
+    saveTimer: null,
+    lastSavedAt: null,
   };
 
   function loadStagedFloors() {
@@ -31,6 +35,141 @@
   }
   function saveStagedFloors() {
     localStorage.setItem('cad2map_staged_floors', JSON.stringify(state.stagedFloors));
+  }
+
+  // -------------------- PROJECT PERSISTENCE --------------------
+  function setProjectStatus(msg) {
+    const el = document.getElementById('projectStatus');
+    if (el) el.textContent = msg;
+  }
+  function setProject(projectId, name) {
+    state.projectId = projectId || null;
+    state.projectName = name || '';
+    const inp = document.getElementById('projectName');
+    if (inp && name) inp.value = name;
+    if (state.projectId) localStorage.setItem('cad2map_last_project_id', state.projectId);
+  }
+  function getProjectName() {
+    const inp = document.getElementById('projectName');
+    return (inp && inp.value.trim()) || state.projectName || state.fileName || 'Untitled project';
+  }
+  function scheduleAutoSave(reason) {
+    if (!state.projectId) return;
+    clearTimeout(state.saveTimer);
+    setProjectStatus(`Unsaved changes (${reason})...`);
+    state.saveTimer = setTimeout(() => saveProjectState(reason), 1000);
+  }
+  async function saveProjectState(reason) {
+    if (!state.projectId) return;
+    try {
+      const payload = {
+        name: getProjectName(),
+        floor: $('floorName').value.trim() || state.floorName || 'L1',
+        placement: {
+          unitScale: parseFloat($('scale').value) || 1,
+          offsetX: parseFloat($('ox').value) || 0,
+          offsetY: parseFloat($('oy').value) || 0,
+          rotationDeg: parseFloat($('rotation').value) || 0,
+          epsg: state.mode === 'epsg' ? ($('epsg').value ? parseInt($('epsg').value,10) : null) : null,
+          coordinateMode: state.mode
+        },
+        stagedFloors: state.stagedFloors,
+        converted: state.data || null,
+        lastView: 'review'
+      };
+      const r = await fetch(`/api/projects/${encodeURIComponent(state.projectId)}`, {
+        method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+      });
+      const j = await r.json().catch(()=> ({}));
+      if (!r.ok) throw new Error(j.detail || 'Save failed');
+      state.lastSavedAt = new Date();
+      setProjectStatus(`Saved ${state.lastSavedAt.toLocaleTimeString()} (${reason || 'auto'})`);
+      // keep local cache
+      localStorage.setItem('cad2map_last_project_state', JSON.stringify({projectId: state.projectId, name: getProjectName(), savedAt: state.lastSavedAt.toISOString()}));
+    } catch (err) {
+      console.warn(err);
+      setProjectStatus('Save failed: ' + (err.message || err));
+    }
+  }
+  async function saveProjectSnapshot() {
+    if (!state.projectId) { setStatus('No project to save yet. Convert a file first.', true); return; }
+    await saveProjectState('manual save');
+    try {
+      const r = await fetch(`/api/projects/${encodeURIComponent(state.projectId)}/snapshot`, {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ name: getProjectName() })
+      });
+      const j = await r.json().catch(()=> ({}));
+      if (!r.ok) throw new Error(j.detail || 'Snapshot failed');
+      setProjectStatus(`Snapshot saved: ${j.name}`);
+      setStatus('Project snapshot saved.');
+    } catch (err) { setStatus('Snapshot failed: ' + err.message, true); }
+  }
+  async function loadProjectsList() {
+    const box = document.getElementById('projectsList');
+    if (!box) return;
+    box.style.display = box.style.display === 'none' ? 'block' : 'none';
+    if (box.style.display === 'none') return;
+    box.innerHTML = '<div class="muted">Loading...</div>';
+    try {
+      const r = await fetch('/api/projects');
+      const j = await r.json();
+      const items = j.projects || [];
+      if (!items.length) { box.innerHTML = '<div class="muted">No saved projects yet.</div>'; return; }
+      box.innerHTML = items.map(p => `
+        <div class="floor-item" style="margin-bottom:6px">
+          <div style="min-width:0">
+            <strong style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name || p.id)}</strong>
+            <span class="muted">${esc(p.floor || '')} ${esc(p.sourceFile || '')} · ${esc((p.updatedAt||'').replace('T',' ').slice(0,16))}</span>
+          </div>
+          <button class="small" data-open-project="${esc(p.id)}">Open</button>
+        </div>`).join('');
+      box.querySelectorAll('[data-open-project]').forEach(btn => btn.addEventListener('click', () => openProject(btn.getAttribute('data-open-project'))));
+    } catch (err) { box.innerHTML = '<div class="muted">Could not load projects.</div>'; }
+  }
+  async function openProject(projectId) {
+    if (!projectId) return;
+    setStatus('Loading project...');
+    try {
+      const [mr, cr] = await Promise.all([
+        fetch(`/api/projects/${encodeURIComponent(projectId)}`),
+        fetch(`/api/projects/${encodeURIComponent(projectId)}/converted.geojson`)
+      ]);
+      const mj = await mr.json().catch(()=> ({}));
+      const cj = await cr.json().catch(()=> ({}));
+      if (!mr.ok) throw new Error(mj.detail || 'Project not found');
+      if (!cr.ok) throw new Error(cj.detail || 'Converted data not found');
+      const manifest = mj.project || {};
+      state.projectId = projectId;
+      state.projectName = manifest.name || '';
+      localStorage.setItem('cad2map_last_project_id', projectId);
+      $('projectName').value = manifest.name || '';
+      state.floorName = manifest.floor || 'L1';
+      $('floorName').value = state.floorName;
+      const pl = manifest.placement || {};
+      state.mode = pl.coordinateMode || manifest.coordinateMode || 'indoor';
+      $('scale').value = pl.unitScale ?? 1;
+      $('ox').value = pl.offsetX ?? 0;
+      $('oy').value = pl.offsetY ?? 0;
+      $('rotation').value = pl.rotationDeg ?? 0;
+      if (pl.epsg) $('epsg').value = pl.epsg;
+      state.stagedFloors = manifest.stagedFloors || [];
+      saveStagedFloors();
+      renderFloorList();
+      setMode(state.mode);
+      state.data = cj;
+      state.fileName = (manifest.sourceFile || 'drawing').replace(/\.[^.]+$/, '');
+      (state.data.features || []).forEach(f => { f.properties._kind = f.properties._kind || 'ignore'; f.properties._floor = f.properties._floor || state.floorName; });
+      render(state.data);
+      setProjectStatus(`Loaded project: ${manifest.name || projectId}`);
+      setStatus(`Project loaded (${manifest.name || projectId}).`);
+      const params = new URLSearchParams(location.search);
+      if (params.get('review') !== '1' && manifest.lastView === 'directory') {
+        // stay in review if explicitly asked; otherwise user came here intentionally
+      }
+    } catch (err) {
+      setStatus('Could not load project: ' + err.message, true);
+    }
   }
 
   function esc(s) {
@@ -319,6 +458,7 @@
     refreshStyles();
     refreshFeaturePanel();
     setStatus(`Tagged layer "${layerName}" as ${kind}.`);
+    scheduleAutoSave('layer tag');
   }
 
   function guessCategoryFromLayer(name) {
@@ -367,6 +507,7 @@
     refreshStyles();
     refreshFeaturePanel();
     setStatus(`Auto-detected ${count} closed shape(s) as stores. Review and fill names/unit codes.`);
+    scheduleAutoSave('auto-detect');
   }
 
   // -------------------- SELECTION / EDIT --------------------
@@ -421,6 +562,7 @@
     $('storeFields').style.display = (p._kind === 'store') ? 'block' : 'none';
     $('facilityFields').style.display = (p._kind === 'facility') ? 'block' : 'none';
     refreshStyles();
+    scheduleAutoSave('tag edit');
   }
 
   ['fKind','fFloor','fName','fUnit','fCategory','fIcon','fFacilityType','fLabel'].forEach(id => {
@@ -727,6 +869,33 @@
     if (stats.stores === 0) { setStatus('No stores tagged. Tag layers/shapes as Store first (or use Auto-detect stores).', true); return; }
     let msg = `Built directory: ${stats.stores} stores, ${stats.facilities} facilities.`;
     if (stats.unnamed > 0) msg += ` ${stats.unnamed} store(s) still need names.`;
+
+    // Save to project on disk when available
+    if (state.projectId) {
+      try {
+        setStatus(msg + ' Saving project...');
+        const payload = {
+          floor: $('floorName').value.trim() || state.floorName || 'L1',
+          stagedFloors: state.stagedFloors,
+          converted: state.data || null,
+          name: getProjectName()
+        };
+        const r = await fetch(`/api/projects/${encodeURIComponent(state.projectId)}/build`, {
+          method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+        });
+        const j = await r.json().catch(()=> ({}));
+        if (!r.ok) throw new Error(j.detail || 'Build/save failed');
+        localStorage.setItem('cad2map_last_project_id', state.projectId);
+        setStatus(msg + ' Opening directory...');
+        window.location.href = `/static/mall.html?project=${encodeURIComponent(state.projectId)}`;
+        return;
+      } catch (err) {
+        console.warn(err);
+        setStatus('Server save failed, falling back to local handoff: ' + err.message, true);
+      }
+    }
+
+    // Fallback: localStorage handoff
     localStorage.setItem('cad2map_directory_geojson', JSON.stringify(dir));
     localStorage.setItem('cad2map_directory_meta', JSON.stringify({ builtAt: new Date().toISOString(), stats }));
     setStatus(msg + ' Opening directory...');
@@ -755,6 +924,7 @@
     saveStagedFloors();
     renderFloorList();
     setStatus(`Floor ${floor} staged (${entry.features.length} features). You can upload another floor.`);
+    scheduleAutoSave('floor staged');
   }
 
   function renderFloorList() {
@@ -911,6 +1081,7 @@ Files:
     ev.preventDefault();
     const file = $('file').files[0];
     if (!file) return;
+    state.floorName = $('floorName').value.trim() || 'L1';
     const body = new FormData();
     body.append('file', file);
     body.append('coordinate_mode', state.mode);
@@ -918,22 +1089,40 @@ Files:
     body.append('offset_x', $('ox').value || '0');
     body.append('offset_y', $('oy').value || '0');
     body.append('rotation_deg', $('rotation').value || '0');
+    body.append('floor', state.floorName);
+    body.append('name', getProjectName() || file.name.replace(/\.[^.]+$/, ''));
     if (state.mode === 'epsg') body.append('epsg', $('epsg').value);
 
-    state.floorName = $('floorName').value.trim() || 'L1';
-
-    $('go').disabled = true; setStatus('Convertingâ€¦');
+    $('go').disabled = true; setStatus('Converting and building directory…');
     try {
-      const r = await fetch('/api/convert', { method: 'POST', body });
+      // Create project on server (saves source + converted + directory)
+      const r = await fetch('/api/projects', { method: 'POST', body });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.detail || ('Server error ' + r.status));
-      state.data = j;
+
+      state.projectId = j.projectId;
+      state.projectName = (j.project && j.project.name) || file.name.replace(/\.[^.]+$/, '');
+      localStorage.setItem('cad2map_last_project_id', state.projectId);
+      $('projectName').value = state.projectName;
+
+      state.data = j.converted;
       state.fileName = file.name.replace(/\.[^.]+$/, '');
-      // tag defaults
-      (j.features || []).forEach(f => { f.properties._kind = f.properties._kind || 'ignore'; f.properties._floor = state.floorName; });
-      render(j);
-      const sk = Object.values(j.cad.skipped || {}).reduce((a,b)=>a+b,0);
-      setStatus(`${j.cad.feature_count} features on ${j.cad.layers.length} layers (${j.cad.coordinate_mode} mode)${sk ? ` (${sk} unsupported entities skipped)` : ''}.`);
+      (state.data.features || []).forEach(f => { f.properties._kind = f.properties._kind || 'ignore'; f.properties._floor = f.properties._floor || state.floorName; });
+      render(state.data);
+
+      const stores = j.storesDetected || 0;
+      const sk = Object.values((state.data.cad && state.data.cad.skipped) || {}).reduce((a,b)=>a+b,0);
+      setProjectStatus(`Project saved (${state.projectName})`);
+
+      if (stores > 0) {
+        setStatus(`Detected ${stores} store(s). Opening mall directory...${sk ? ` (${sk} entities skipped)` : ''}`);
+        // default: land on styled mall directory
+        window.location.href = `/static/mall.html?project=${encodeURIComponent(state.projectId)}`;
+        return;
+      }
+
+      // fallback: no stores detected
+      setStatus(`No stores auto-detected. Pick a store layer (tag as Store) or use "Auto-detect stores", then click Build directory.${sk ? ` (${sk} entities skipped)` : ''}`, false);
     } catch (err) {
       setStatus(err.message, true);
     } finally { $('go').disabled = false; }
@@ -991,11 +1180,42 @@ Files:
   // Keep floorName in sync
   $('floorName').addEventListener('input', () => { state.floorName = $('floorName').value.trim() || 'L1'; $('fFloor').value = state.floorName; });
 
+  // Project UI
+  const saveProjectBtn = document.getElementById('saveProjectBtn');
+  if (saveProjectBtn) saveProjectBtn.addEventListener('click', saveProjectSnapshot);
+  const projectsBtn = document.getElementById('projectsBtn');
+  if (projectsBtn) projectsBtn.addEventListener('click', loadProjectsList);
+  const projectNameInput = document.getElementById('projectName');
+  if (projectNameInput) projectNameInput.addEventListener('input', () => { state.projectName = projectNameInput.value; scheduleAutoSave('project name'); });
+
+  async function initFromUrlOrLast() {
+    const params = new URLSearchParams(location.search);
+    const pid = params.get('project') || localStorage.getItem('cad2map_last_project_id');
+    if (pid) {
+      await openProject(pid);
+      // if URL asked for review, stay here; if not and project lastView is directory, redirect to mall
+      const shouldReview = params.get('review') === '1';
+      if (!shouldReview) {
+        try {
+          const mr = await fetch(`/api/projects/${encodeURIComponent(pid)}`);
+          const mj = await mr.json().catch(()=> ({}));
+          const manifest = mj.project || {};
+          if (manifest.lastView === 'directory') {
+            setStatus('Opening last directory...');
+            window.location.href = `/static/mall.html?project=${encodeURIComponent(pid)}`;
+            return;
+          }
+        } catch {}
+      }
+    }
+  }
+
   // -------------------- INIT --------------------
   initMap();
   renderFloorList();
   setMode('indoor');
   setStatus('Ready. Upload a DXF/DWG and convert.');
+  initFromUrlOrLast();
 })();
 
 

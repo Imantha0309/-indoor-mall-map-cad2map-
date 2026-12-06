@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -84,8 +84,21 @@
 </nav>
 <div id="app">
   <aside>
-    <h1>CAD to Map</h1>
-    <p class="sub">Upload a DXF/DWG, place it, tag stores/facilities, then build an interactive mall directory.</p>
+    <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;">
+      <div>
+        <h1 style="margin:0">CAD to Map</h1>
+        <p class="sub" style="margin:4px 0 0">Upload a DXF/DWG, place it, tag stores/facilities, then build an interactive mall directory.</p>
+      </div>
+    </div>
+    <div class="panel-box" style="margin-bottom:10px">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input id="projectName" type="text" placeholder="Project name" style="flex:1;min-width:140px">
+        <button type="button" id="saveProjectBtn" class="small">Save project</button>
+        <button type="button" id="projectsBtn" class="small">Projects</button>
+      </div>
+      <div id="projectStatus" class="muted" style="margin-top:6px">No project loaded.</div>
+      <div id="projectsList" style="display:none;margin-top:8px;max-height:180px;overflow:auto"></div>
+    </div>
 
     <div class="mode-toggle" aria-label="Coordinate mode">
       <button type="button" id="modeIndoor" class="active">Indoor canvas</button>
@@ -107,7 +120,7 @@
           <input id="scale" type="number" step="any" value="1" min="0.0000001">
         </div>
       </div>
-      <div class="hint">Scale converts drawing units to output units. Use 0.001 for mm→m, or use "Set scale from 2 points".</div>
+      <div class="hint">Scale converts drawing units to output units. Use 0.001 for mmâ†’m, or use "Set scale from 2 points".</div>
 
       <div id="epsgBlock" style="display:none">
         <label for="epsg">Drawing coordinate system (EPSG)</label>
@@ -132,7 +145,7 @@
         <div id="scale2ptHint" class="hint">Pick two points on the plan, then enter the real distance.</div>
       </details>
 
-      <button id="go" class="primary" type="submit">Convert and show</button>
+      <button id="go" class="primary" type="submit">Convert &amp; build directory</button>
     </form>
     <div id="status" class="status" role="status" aria-live="polite"></div>
 
@@ -223,3 +236,5 @@
 <script src="/static/index.app.js"></script>
 </body>
 </html>
+
+
