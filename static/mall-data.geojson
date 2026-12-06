@@ -1,0 +1,998 @@
+{
+  "type": "FeatureCollection",
+  "properties": {
+    "title": "Mall Directory",
+    "defaultFloor": "L2"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              260,
+              70
+            ],
+            [
+              410,
+              70
+            ],
+            [
+              410,
+              210
+            ],
+            [
+              260,
+              210
+            ],
+            [
+              260,
+              70
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-16",
+        "name": "Trend Hub",
+        "unitCode": "L2-16",
+        "category": "Fashion",
+        "floor": "L2",
+        "iconType": "fashion",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              425,
+              70
+            ],
+            [
+              575,
+              70
+            ],
+            [
+              575,
+              210
+            ],
+            [
+              425,
+              210
+            ],
+            [
+              425,
+              70
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-17",
+        "name": "Urban Wear",
+        "unitCode": "L2-17",
+        "category": "Fashion",
+        "floor": "L2",
+        "iconType": "fashion",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              590,
+              70
+            ],
+            [
+              740,
+              70
+            ],
+            [
+              740,
+              210
+            ],
+            [
+              590,
+              210
+            ],
+            [
+              590,
+              70
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-18",
+        "name": "Carnage",
+        "unitCode": "L2-18",
+        "category": "Fashion",
+        "floor": "L2",
+        "iconType": "fashion",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              755,
+              70
+            ],
+            [
+              905,
+              70
+            ],
+            [
+              905,
+              210
+            ],
+            [
+              755,
+              210
+            ],
+            [
+              755,
+              70
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-19",
+        "name": "Style.Co",
+        "unitCode": "L2-19",
+        "category": "Fashion",
+        "floor": "L2",
+        "iconType": "fashion",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              920,
+              70
+            ],
+            [
+              1070,
+              70
+            ],
+            [
+              1070,
+              210
+            ],
+            [
+              920,
+              210
+            ],
+            [
+              920,
+              70
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-20",
+        "name": "Velora",
+        "unitCode": "L2-20",
+        "category": "Fashion",
+        "floor": "L2",
+        "iconType": "fashion",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 9:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75,
+              250
+            ],
+            [
+              225,
+              250
+            ],
+            [
+              225,
+              390
+            ],
+            [
+              75,
+              390
+            ],
+            [
+              75,
+              250
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-15",
+        "name": "Sports Corner",
+        "unitCode": "L2-15",
+        "category": "Fashion",
+        "floor": "L2",
+        "iconType": "sports",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "right",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              75,
+              410
+            ],
+            [
+              225,
+              410
+            ],
+            [
+              225,
+              550
+            ],
+            [
+              75,
+              550
+            ],
+            [
+              75,
+              410
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-14",
+        "name": "TechZone",
+        "unitCode": "L2-14",
+        "category": "Tech",
+        "floor": "L2",
+        "iconType": "tech",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "right",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              975,
+              250
+            ],
+            [
+              1125,
+              250
+            ],
+            [
+              1125,
+              390
+            ],
+            [
+              975,
+              390
+            ],
+            [
+              975,
+              250
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-21",
+        "name": "NexFit",
+        "unitCode": "L2-21",
+        "category": "Fashion",
+        "floor": "L2",
+        "iconType": "sports",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "left",
+          "t": 0.5
+        },
+        "hours": "9:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              975,
+              410
+            ],
+            [
+              1125,
+              410
+            ],
+            [
+              1125,
+              550
+            ],
+            [
+              975,
+              550
+            ],
+            [
+              975,
+              410
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-22",
+        "name": "Glow Beauty",
+        "unitCode": "L2-22",
+        "category": "Beauty",
+        "floor": "L2",
+        "iconType": "beauty",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "left",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 9:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              260,
+              600
+            ],
+            [
+              430,
+              600
+            ],
+            [
+              430,
+              740
+            ],
+            [
+              260,
+              740
+            ],
+            [
+              260,
+              600
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-13",
+        "name": "Book Haven",
+        "unitCode": "L2-13",
+        "category": "Lifestyle",
+        "floor": "L2",
+        "iconType": "books",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "top",
+          "t": 0.5
+        },
+        "hours": "9:00 AM - 9:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              445,
+              600
+            ],
+            [
+              625,
+              600
+            ],
+            [
+              625,
+              740
+            ],
+            [
+              445,
+              740
+            ],
+            [
+              445,
+              600
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-12",
+        "name": "Home & Living",
+        "unitCode": "L2-12",
+        "category": "Lifestyle",
+        "floor": "L2",
+        "iconType": "home",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "top",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              640,
+              600
+            ],
+            [
+              810,
+              600
+            ],
+            [
+              810,
+              740
+            ],
+            [
+              640,
+              740
+            ],
+            [
+              640,
+              600
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-11",
+        "name": "Lifestyle",
+        "unitCode": "L2-11",
+        "category": "Lifestyle",
+        "floor": "L2",
+        "iconType": "lifestyle",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "top",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              825,
+              600
+            ],
+            [
+              995,
+              600
+            ],
+            [
+              995,
+              740
+            ],
+            [
+              825,
+              740
+            ],
+            [
+              825,
+              600
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l2-10",
+        "name": "Kids World",
+        "unitCode": "L2-10",
+        "category": "Kids",
+        "floor": "L2",
+        "iconType": "kids",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "top",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 9:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110,
+          110
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "restroom",
+        "floor": "L2",
+        "label": "Restroom"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          180,
+          110
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "stairs",
+        "floor": "L2",
+        "label": "Stairs"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          110,
+          700
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "restroom",
+        "floor": "L2",
+        "label": "Restroom"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          180,
+          700
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "stairs",
+        "floor": "L2",
+        "label": "Stairs"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          1090,
+          110
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "elevator",
+        "floor": "L2",
+        "label": "Elevator"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          1160,
+          110
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "stairs",
+        "floor": "L2",
+        "label": "Stairs"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          1090,
+          700
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "elevator",
+        "floor": "L2",
+        "label": "Elevator"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          1160,
+          700
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "stairs",
+        "floor": "L2",
+        "label": "Stairs"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          470,
+          400
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "escalator",
+        "floor": "L2",
+        "label": "Escalator"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          730,
+          400
+        ]
+      },
+      "properties": {
+        "kind": "facility",
+        "type": "escalator",
+        "floor": "L2",
+        "label": "Escalator"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          600,
+          400
+        ]
+      },
+      "properties": {
+        "kind": "amenity",
+        "type": "atrium",
+        "floor": "L2",
+        "label": "Central Atrium"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          600,
+          560
+        ]
+      },
+      "properties": {
+        "kind": "poi",
+        "type": "you-are-here",
+        "floor": "L2",
+        "label": "You are here"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              445,
+              280
+            ],
+            [
+              625,
+              280
+            ],
+            [
+              625,
+              420
+            ],
+            [
+              445,
+              420
+            ],
+            [
+              445,
+              280
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l1-01",
+        "name": "Coffee Kiosk",
+        "unitCode": "L1-01",
+        "category": "Food",
+        "floor": "L1",
+        "iconType": "food",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "8:00 AM - 10:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              660,
+              280
+            ],
+            [
+              840,
+              280
+            ],
+            [
+              840,
+              420
+            ],
+            [
+              660,
+              420
+            ],
+            [
+              660,
+              280
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l1-02",
+        "name": "Fresh Bites",
+        "unitCode": "L1-02",
+        "category": "Food",
+        "floor": "L1",
+        "iconType": "food",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "9:00 AM - 9:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          600,
+          560
+        ]
+      },
+      "properties": {
+        "kind": "poi",
+        "type": "you-are-here",
+        "floor": "L1",
+        "label": "You are here"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              445,
+              280
+            ],
+            [
+              625,
+              280
+            ],
+            [
+              625,
+              420
+            ],
+            [
+              445,
+              420
+            ],
+            [
+              445,
+              280
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l3-01",
+        "name": "Sky Lounge",
+        "unitCode": "L3-01",
+        "category": "Food",
+        "floor": "L3",
+        "iconType": "food",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "11:00 AM - 11:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              660,
+              280
+            ],
+            [
+              840,
+              280
+            ],
+            [
+              840,
+              420
+            ],
+            [
+              660,
+              420
+            ],
+            [
+              660,
+              280
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "kind": "store",
+        "id": "l3-02",
+        "name": "Play Zone",
+        "unitCode": "L3-02",
+        "category": "Kids",
+        "floor": "L3",
+        "iconType": "kids",
+        "color": "#E6DEFA",
+        "entrance": {
+          "edge": "bottom",
+          "t": 0.5
+        },
+        "hours": "10:00 AM - 9:00 PM"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          600,
+          560
+        ]
+      },
+      "properties": {
+        "kind": "poi",
+        "type": "you-are-here",
+        "floor": "L3",
+        "label": "You are here"
+      }
+    }
+  ]
+}

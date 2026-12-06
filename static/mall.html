@@ -1,0 +1,1285 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mall Directory - Interactive Floor Plan</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#ffffff;
+      --ink:#1f2430;
+      --muted:#6b7280;
+      --line:#d9dde5;
+      --panel:#ffffff;
+      --cream:#F5EDD8;
+      --store:#E6DEFA;
+      --store-selected:#D3C4F7;
+      --indigo:#4B3FA8;
+      --blue:#2F80ED;
+      --purple:#6D5BD0;
+      --shadow:0 8px 24px rgba(31,36,48,.10);
+      --shadow-soft:0 4px 12px rgba(31,36,48,.10);
+      --radius:14px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0}
+    body{
+      font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+      color:var(--ink);
+      background:#fbfaf7;
+      overflow:hidden;
+    }
+    button,input,select{font:inherit;color:inherit}
+    button{cursor:pointer}
+    .app{display:flex;flex-direction:column;height:100%}
+    .topbar{
+      display:flex;gap:12px;align-items:center;flex-wrap:wrap;
+      padding:14px 18px;background:#fff;border-bottom:1px solid #eceef2;
+      z-index:20;
+    }
+    .brand{margin-right:8px;min-width:170px}
+    .brand h1{margin:0;font-size:20px;line-height:1.1;letter-spacing:-.01em}
+    .brand p{margin:4px 0 0;font-size:12px;color:var(--muted)}
+    .search-wrap{
+      position:relative;flex:1 1 260px;max-width:420px;min-width:200px;
+    }
+    .search-wrap svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#8a93a3}
+    .search{
+      width:100%;padding:10px 12px 10px 38px;border:1px solid var(--line);border-radius:10px;
+      background:#fff;outline:none;transition:border-color .15s, box-shadow .15s;
+    }
+    .search:focus{border-color:#b9c8f3;box-shadow:0 0 0 3px rgba(47,128,237,.10)}
+    .filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .chip{
+      padding:8px 12px;border:1px solid #dfe3ea;border-radius:999px;background:#fff;
+      font-size:13px;font-weight:500;color:#4b5565;transition:all .15s;
+    }
+    .chip:hover{border-color:#cfd6e2;background:#fafafb}
+    .chip.active{background:#eef2ff;border-color:#bfcaf5;color:#3f3a8f}
+    .spacer{flex:1}
+    .floor-switcher{display:flex;gap:6px;align-items:center;background:#f5f6f8;padding:4px;border-radius:10px;border:1px solid #eceef2}
+    .floor-btn{
+      min-width:44px;padding:8px 10px;border:0;border-radius:8px;background:transparent;
+      font-size:13px;font-weight:600;color:#5b6472;
+    }
+    .floor-btn:hover{background:#eceff4}
+    .floor-btn.active{background:#fff;color:var(--indigo);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+    .toolbar-actions{display:flex;gap:8px;align-items:center}
+    .tool-btn{
+      padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;
+      font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:8px;
+    }
+    .tool-btn:hover{background:#fafafb}
+    .tool-btn.active{background:#edf4ff;border-color:#9ec0ff;color:#1f63d1}
+    .workspace{display:flex;flex:1;min-height:0;position:relative}
+    .map-area{flex:1;min-width:0;min-height:0;position:relative;padding:16px}
+    .map-card{
+      position:relative;width:100%;height:100%;background:#fff;border:1px solid #eceef2;
+      border-radius:18px;box-shadow:0 2px 10px rgba(31,36,48,.04);overflow:hidden;
+    }
+    .map-viewport{
+      position:absolute;inset:0;overflow:hidden;cursor:grab;background:#fff;
+      touch-action:none;user-select:none;
+    }
+    .map-viewport.panning{cursor:grabbing}
+    .map-viewport.edit-mode{cursor:default}
+    .map-viewport svg{width:100%;height:100%;display:block}
+    .map-overlay-top{
+      position:absolute;top:14px;left:14px;display:flex;gap:8px;align-items:center;z-index:5;
+      pointer-events:none;
+    }
+    .floor-pill{
+      pointer-events:auto;
+      background:rgba(255,255,255,.94);backdrop-filter:blur(4px);
+      border:1px solid #e7e9ee;border-radius:999px;padding:8px 12px;font-size:12px;font-weight:600;
+      color:#4b5565;box-shadow:0 2px 8px rgba(0,0,0,.05);
+    }
+    .zoom-controls{
+      position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:5;
+    }
+    .zoom-btn{
+      width:40px;height:40px;border:1px solid #dfe3ea;border-radius:10px;background:rgba(255,255,255,.96);
+      font-size:20px;line-height:1;color:#475062;box-shadow:0 2px 8px rgba(0,0,0,.06);
+      display:flex;align-items:center;justify-content:center;
+    }
+    .zoom-btn:hover{background:#fff}
+    .zoom-btn.small{font-size:12px;font-weight:700}
+    .map-hint{
+      position:absolute;left:16px;bottom:16px;z-index:5;
+      background:rgba(255,255,255,.94);border:1px solid #e7e9ee;border-radius:10px;
+      padding:8px 10px;font-size:12px;color:#6b7280;box-shadow:0 2px 8px rgba(0,0,0,.05);
+    }
+    .side-panel{
+      width:340px;max-width:100%;background:#fff;border-left:1px solid #eceef2;
+      padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;
+    }
+    .side-panel.hidden-mobile{}
+    .panel-empty{
+      margin:auto 0;padding:30px 10px;text-align:center;color:var(--muted);
+    }
+    .panel-empty .icon{
+      width:64px;height:64px;margin:0 auto 14px;border-radius:18px;background:#f6f4fb;
+      display:flex;align-items:center;justify-content:center;color:#7a6fb0;
+    }
+    .panel-empty h3{margin:0 0 6px;font-size:16px;color:#3f4652}
+    .panel-empty p{margin:0;font-size:13px;line-height:1.6}
+    .panel-kicker{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#7c6ab8;margin-bottom:6px}
+    .panel-title{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em}
+    .panel-unit{
+      display:inline-flex;align-items:center;gap:8px;margin-top:10px;
+      padding:6px 10px;border-radius:999px;background:#f3effc;color:#5b4aa8;
+      font-size:13px;font-weight:600;
+    }
+    .panel-section{border-top:1px solid #eef0f3;padding-top:14px}
+    .panel-label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#7a828f;margin-bottom:6px}
+    .panel-value{font-size:14px;line-height:1.6;color:#2f3642}
+    .panel-actions{display:flex;gap:10px;margin-top:4px}
+    .btn-primary{
+      flex:1;padding:12px 14px;border:0;border-radius:10px;background:#2f6fe4;color:#fff;
+      font-weight:600;font-size:14px;box-shadow:0 4px 10px rgba(47,111,228,.22);
+    }
+    .btn-primary:hover{background:#2864cf}
+    .btn-secondary{
+      padding:12px 14px;border:1px solid #d8dce4;border-radius:10px;background:#fff;
+      font-weight:600;font-size:14px;color:#4b5565;
+    }
+    .btn-secondary:hover{background:#fafafb}
+    .status-bar{
+      display:flex;gap:10px;align-items:center;justify-content:space-between;
+      padding:8px 16px;border-top:1px solid #eceef2;background:#fff;font-size:12px;color:#6b7280;
+    }
+    .status-left{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+    .dot{width:8px;height:8px;border-radius:50%;background:#8bc48a;display:inline-block;margin-right:6px}
+
+    /* Tooltip */
+    .tooltip{
+      position:fixed;pointer-events:none;z-index:50;
+      background:rgba(33,37,48,.96);color:#fff;padding:8px 10px;border-radius:9px;
+      font-size:12px;line-height:1.4;box-shadow:0 8px 18px rgba(0,0,0,.18);
+      transform:translate(12px, 12px);max-width:220px;display:none;
+    }
+    .tooltip .tt-name{font-weight:700}
+    .tooltip .tt-meta{color:#cfd5df;margin-top:2px}
+
+    /* SVG styles */
+    .store-shape{transition:filter .12s, opacity .18s, fill .12s, stroke .12s}
+    .store-group{cursor:pointer}
+    .store-group.dimmed .store-shape{opacity:.28}
+    .store-group.dimmed .store-label{opacity:.28}
+    .store-group.hovered .store-shape{filter:brightness(1.04) drop-shadow(0 4px 8px rgba(31,36,48,.12))}
+    .store-group.selected .store-shape{filter:drop-shadow(0 6px 10px rgba(47,128,237,.18))}
+    .store-label{pointer-events:none;fill:#2b2f38}
+    .store-label .name{font-size:14px;font-weight:700;fill:#2a2f38}
+    .store-label .code{font-size:11px;font-weight:600;fill:#6a5ab8}
+    .facility-label{font-size:9px;fill:#6b7280;font-weight:500;pointer-events:none}
+    .handle{cursor:nwse-resize}
+    .handle.e,.handle.w{cursor:ew-resize}
+    .handle.n,.handle.s{cursor:ns-resize}
+    .handle.ne,.handle.sw{cursor:nesw-resize}
+    .crosshair{stroke:#5aa0ff;stroke-width:1;stroke-dasharray:6 5;fill:none;pointer-events:none}
+    .selection-outline{fill:none;stroke:#2F80ED;stroke-width:2.2;pointer-events:none}
+    .route-line{fill:none;stroke:#2F80ED;stroke-width:3;stroke-dasharray:8 7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 2px 2px rgba(47,128,237,.2))}
+
+    @media (max-width: 980px){
+      body{overflow:auto}
+      .app{height:auto;min-height:100%}
+      .workspace{flex-direction:column;min-height:auto}
+      .map-area{height:min(68vh, 720px);min-height:420px;padding:12px}
+      .side-panel{
+        width:100%;border-left:0;border-top:1px solid #eceef2;
+        padding:16px 16px 22px;
+      }
+      .brand{min-width:0}
+    }
+    @media (max-width: 700px){
+      .topbar{padding:12px}
+      .brand h1{font-size:18px}
+      .map-area{height:58vh;min-height:360px;padding:10px}
+      .panel-title{font-size:24px}
+      .toolbar-actions{width:100%;justify-content:flex-start}
+      .spacer{display:none}
+      .map-hint{display:none}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Mall Directory</h1>
+        <p>Find stores, services, and amenities</p>
+      </div>
+
+      <div class="search-wrap">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/>
+          <path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <input id="searchInput" class="search" type="search" placeholder="Search stores, units, categories..." aria-label="Search stores">
+      </div>
+
+      <div class="filters" id="categoryFilters" aria-label="Category filters">
+        <button class="chip active" data-category="all">All</button>
+        <button class="chip" data-category="Fashion">Fashion</button>
+        <button class="chip" data-category="Tech">Tech</button>
+        <button class="chip" data-category="Beauty">Beauty</button>
+        <button class="chip" data-category="Food">Food</button>
+        <button class="chip" data-category="Kids">Kids</button>
+        <button class="chip" data-category="Lifestyle">Lifestyle</button>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="floor-switcher" aria-label="Floor switcher">
+        <button class="floor-btn" data-floor="L1">L1</button>
+        <button class="floor-btn active" data-floor="L2">L2</button>
+        <button class="floor-btn" data-floor="L3">L3</button>
+      </div>
+
+      <div class="toolbar-actions">
+        <button id="editToggle" class="tool-btn" type="button" aria-pressed="false" title="Drag stores and resize with handles">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h5M16 6l3 3-7 7H9v-3l7-7z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Edit layout
+        </button>
+        <button id="exportBtn" class="tool-btn" type="button" title="Export current layout as GeoJSON">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Export
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <div class="map-area">
+        <div class="map-card">
+          <div class="map-overlay-top">
+            <div class="floor-pill" id="floorPill">Floor L2</div>
+            <div class="floor-pill" id="matchPill">15 stores</div>
+          </div>
+          <div class="map-viewport" id="mapViewport">
+            <svg id="planSvg" viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Indoor floor plan map">
+              <defs>
+                <pattern id="dotGrid" x="0" y="0" width="22" height="22" patternUnits="userSpaceOnUse">
+                  <circle cx="1" cy="1" r="0.8" fill="#d8dbe2" />
+                </pattern>
+                <linearGradient id="waterGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" style="stop-color:#d9f0fb;stop-opacity:1" />
+                  <stop offset="100%" style="stop-color:#bfe4f5;stop-opacity:1" />
+                </linearGradient>
+                <filter id="softShadow" x="-10%" y="-10%" width="130%" height="140%">
+                  <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#1f2430" flood-opacity="0.12"/>
+                </filter>
+                <filter id="selectionShadow" x="-10%" y="-15%" width="130%" height="150%">
+                  <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#2F80ED" flood-opacity="0.22"/>
+                </filter>
+                <style>
+                  .label-name { font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif; font-size: 14px; font-weight: 700; fill: #2a2f38; }
+                  .label-code { font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif; font-size: 11px; font-weight: 600; fill: #6a5ab8; }
+                  .icon-stroke { stroke: #5f6b7d; stroke-width: 1.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+                  .icon-fill { fill: #7a8697; }
+                </style>
+              </defs>
+
+              <g id="viewport">
+                <g id="gridLayer">
+                  <rect x="0" y="0" width="1200" height="800" fill="#ffffff"/>
+                  <rect x="20" y="10" width="1160" height="780" fill="url(#dotGrid)" opacity="0.55"/>
+                </g>
+
+                <g id="shellLayer">
+                  <rect x="40" y="35" width="1120" height="730" rx="34" ry="34" fill="#F5EDD8" stroke="#b8bec9" stroke-width="1.5"/>
+                  <!-- subtle inner walkway contour -->
+                  <rect x="245" y="225" width="710" height="360" rx="26" ry="26" fill="none" stroke="#d8d1bf" stroke-width="1" stroke-dasharray="0"/>
+                </g>
+
+                <g id="atriumLayer"></g>
+                <g id="routeLayer"></g>
+                <g id="storesLayer"></g>
+                <g id="facilitiesLayer"></g>
+                <g id="youAreHereLayer"></g>
+                <g id="overlayLayer"></g>
+              </g>
+            </svg>
+          </div>
+
+          <div class="zoom-controls" aria-label="Map controls">
+            <button class="zoom-btn" id="zoomIn" type="button" aria-label="Zoom in">+</button>
+            <button class="zoom-btn" id="zoomOut" type="button" aria-label="Zoom out">&minus;</button>
+            <button class="zoom-btn small" id="zoomReset" type="button" aria-label="Reset view">R</button>
+            <button class="zoom-btn small" id="locateBtn" type="button" aria-label="Go to You are here" title="You are here">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3v3M12 18v3M3 12h3M18 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="3.5" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="1" fill="#2F80ED"/></svg>
+            </button>
+          </div>
+          <div class="map-hint" id="mapHint">Scroll to zoom · Drag to pan · Click a store for details</div>
+        </div>
+      </div>
+
+      <aside class="side-panel" id="sidePanel" aria-live="polite">
+        <div class="panel-empty" id="panelEmpty">
+          <div class="icon">
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M5.5 9.8V21h13V9.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M10 21v-5h4v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </div>
+          <h3>Select a store</h3>
+          <p>Click any store on the map to see its details, opening hours, and get directions.</p>
+        </div>
+
+        <div id="panelContent" style="display:none">
+          <div>
+            <div class="panel-kicker">Store details</div>
+            <h2 class="panel-title" id="panelName">Store name</h2>
+            <div class="panel-unit" id="panelUnit">L2-00</div>
+          </div>
+          <div class="panel-section">
+            <div class="panel-label">Category</div>
+            <div class="panel-value" id="panelCategory"></div>
+          </div>
+          <div class="panel-section">
+            <div class="panel-label">Opening hours</div>
+            <div class="panel-value" id="panelHours"></div>
+          </div>
+          <div class="panel-section">
+            <div class="panel-label">Location</div>
+            <div class="panel-value" id="panelLocation"></div>
+          </div>
+          <div class="panel-actions">
+            <button class="btn-primary" id="directionsBtn" type="button">Get directions</button>
+            <button class="btn-secondary" id="clearBtn" type="button">Clear</button>
+          </div>
+          <div class="panel-section" id="directionsNoteWrap" style="display:none">
+            <div class="panel-label">Directions</div>
+            <div class="panel-value" id="directionsNote"></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <div class="status-bar">
+      <div class="status-left">
+        <span><span class="dot"></span><span id="statusText">Ready</span></span>
+        <span id="statusFloor">Floor: L2</span>
+      </div>
+      <div id="statusEdit">Browse mode</div>
+    </div>
+  </div>
+
+  <div class="tooltip" id="tooltip">
+    <div class="tt-name" id="ttName"></div>
+    <div class="tt-meta" id="ttMeta"></div>
+  </div>
+  <script>
+  (() => {
+    'use strict';
+
+    // -------------------- DATA --------------------
+    const SAMPLE_DATA = {"type": "FeatureCollection", "properties": {"title": "Mall Directory", "defaultFloor": "L2"}, "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[260, 70], [410, 70], [410, 210], [260, 210], [260, 70]]]}, "properties": {"kind": "store", "id": "l2-16", "name": "Trend Hub", "unitCode": "L2-16", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[425, 70], [575, 70], [575, 210], [425, 210], [425, 70]]]}, "properties": {"kind": "store", "id": "l2-17", "name": "Urban Wear", "unitCode": "L2-17", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[590, 70], [740, 70], [740, 210], [590, 210], [590, 70]]]}, "properties": {"kind": "store", "id": "l2-18", "name": "Carnage", "unitCode": "L2-18", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[755, 70], [905, 70], [905, 210], [755, 210], [755, 70]]]}, "properties": {"kind": "store", "id": "l2-19", "name": "Style.Co", "unitCode": "L2-19", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[920, 70], [1070, 70], [1070, 210], [920, 210], [920, 70]]]}, "properties": {"kind": "store", "id": "l2-20", "name": "Velora", "unitCode": "L2-20", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[75, 250], [225, 250], [225, 390], [75, 390], [75, 250]]]}, "properties": {"kind": "store", "id": "l2-15", "name": "Sports Corner", "unitCode": "L2-15", "category": "Fashion", "floor": "L2", "iconType": "sports", "color": "#E6DEFA", "entrance": {"edge": "right", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[75, 410], [225, 410], [225, 550], [75, 550], [75, 410]]]}, "properties": {"kind": "store", "id": "l2-14", "name": "TechZone", "unitCode": "L2-14", "category": "Tech", "floor": "L2", "iconType": "tech", "color": "#E6DEFA", "entrance": {"edge": "right", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[975, 250], [1125, 250], [1125, 390], [975, 390], [975, 250]]]}, "properties": {"kind": "store", "id": "l2-21", "name": "NexFit", "unitCode": "L2-21", "category": "Fashion", "floor": "L2", "iconType": "sports", "color": "#E6DEFA", "entrance": {"edge": "left", "t": 0.5}, "hours": "9:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[975, 410], [1125, 410], [1125, 550], [975, 550], [975, 410]]]}, "properties": {"kind": "store", "id": "l2-22", "name": "Glow Beauty", "unitCode": "L2-22", "category": "Beauty", "floor": "L2", "iconType": "beauty", "color": "#E6DEFA", "entrance": {"edge": "left", "t": 0.5}, "hours": "10:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[260, 600], [430, 600], [430, 740], [260, 740], [260, 600]]]}, "properties": {"kind": "store", "id": "l2-13", "name": "Book Haven", "unitCode": "L2-13", "category": "Lifestyle", "floor": "L2", "iconType": "books", "color": "#E6DEFA", "entrance": {"edge": "top", "t": 0.5}, "hours": "9:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[445, 600], [625, 600], [625, 740], [445, 740], [445, 600]]]}, "properties": {"kind": "store", "id": "l2-12", "name": "Home & Living", "unitCode": "L2-12", "category": "Lifestyle", "floor": "L2", "iconType": "home", "color": "#E6DEFA", "entrance": {"edge": "top", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[640, 600], [810, 600], [810, 740], [640, 740], [640, 600]]]}, "properties": {"kind": "store", "id": "l2-11", "name": "Lifestyle", "unitCode": "L2-11", "category": "Lifestyle", "floor": "L2", "iconType": "lifestyle", "color": "#E6DEFA", "entrance": {"edge": "top", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[825, 600], [995, 600], [995, 740], [825, 740], [825, 600]]]}, "properties": {"kind": "store", "id": "l2-10", "name": "Kids World", "unitCode": "L2-10", "category": "Kids", "floor": "L2", "iconType": "kids", "color": "#E6DEFA", "entrance": {"edge": "top", "t": 0.5}, "hours": "10:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [110, 110]}, "properties": {"kind": "facility", "type": "restroom", "floor": "L2", "label": "Restroom"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [180, 110]}, "properties": {"kind": "facility", "type": "stairs", "floor": "L2", "label": "Stairs"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [110, 700]}, "properties": {"kind": "facility", "type": "restroom", "floor": "L2", "label": "Restroom"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [180, 700]}, "properties": {"kind": "facility", "type": "stairs", "floor": "L2", "label": "Stairs"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1090, 110]}, "properties": {"kind": "facility", "type": "elevator", "floor": "L2", "label": "Elevator"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1160, 110]}, "properties": {"kind": "facility", "type": "stairs", "floor": "L2", "label": "Stairs"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1090, 700]}, "properties": {"kind": "facility", "type": "elevator", "floor": "L2", "label": "Elevator"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1160, 700]}, "properties": {"kind": "facility", "type": "stairs", "floor": "L2", "label": "Stairs"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [470, 400]}, "properties": {"kind": "facility", "type": "escalator", "floor": "L2", "label": "Escalator"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [730, 400]}, "properties": {"kind": "facility", "type": "escalator", "floor": "L2", "label": "Escalator"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [600, 400]}, "properties": {"kind": "amenity", "type": "atrium", "floor": "L2", "label": "Central Atrium"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [600, 560]}, "properties": {"kind": "poi", "type": "you-are-here", "floor": "L2", "label": "You are here"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[445, 280], [625, 280], [625, 420], [445, 420], [445, 280]]]}, "properties": {"kind": "store", "id": "l1-01", "name": "Coffee Kiosk", "unitCode": "L1-01", "category": "Food", "floor": "L1", "iconType": "food", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "8:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[660, 280], [840, 280], [840, 420], [660, 420], [660, 280]]]}, "properties": {"kind": "store", "id": "l1-02", "name": "Fresh Bites", "unitCode": "L1-02", "category": "Food", "floor": "L1", "iconType": "food", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "9:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [600, 560]}, "properties": {"kind": "poi", "type": "you-are-here", "floor": "L1", "label": "You are here"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[445, 280], [625, 280], [625, 420], [445, 420], [445, 280]]]}, "properties": {"kind": "store", "id": "l3-01", "name": "Sky Lounge", "unitCode": "L3-01", "category": "Food", "floor": "L3", "iconType": "food", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "11:00 AM - 11:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[660, 280], [840, 280], [840, 420], [660, 420], [660, 280]]]}, "properties": {"kind": "store", "id": "l3-02", "name": "Play Zone", "unitCode": "L3-02", "category": "Kids", "floor": "L3", "iconType": "kids", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [600, 560]}, "properties": {"kind": "poi", "type": "you-are-here", "floor": "L3", "label": "You are here"}}]};
+
+    // -------------------- STATE --------------------
+    const state = {
+      data: null,
+      floor: 'L2',
+      selectedId: null,
+      query: '',
+      category: 'all',
+      editMode: false,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      dragging: null, // {type:'pan'|'move'|'resize', ...}
+      routeTargetId: null
+    };
+
+    const floors = ['L1', 'L2', 'L3'];
+
+    // -------------------- DOM --------------------
+    const svg = document.getElementById('planSvg');
+    const viewport = document.getElementById('viewport');
+    const mapViewport = document.getElementById('mapViewport');
+    const storesLayer = document.getElementById('storesLayer');
+    const facilitiesLayer = document.getElementById('facilitiesLayer');
+    const atriumLayer = document.getElementById('atriumLayer');
+    const youAreHereLayer = document.getElementById('youAreHereLayer');
+    const overlayLayer = document.getElementById('overlayLayer');
+    const routeLayer = document.getElementById('routeLayer');
+    const tooltip = document.getElementById('tooltip');
+    const ttName = document.getElementById('ttName');
+    const ttMeta = document.getElementById('ttMeta');
+    const searchInput = document.getElementById('searchInput');
+    const floorPill = document.getElementById('floorPill');
+    const matchPill = document.getElementById('matchPill');
+    const statusText = document.getElementById('statusText');
+    const statusFloor = document.getElementById('statusFloor');
+    const statusEdit = document.getElementById('statusEdit');
+    const panelEmpty = document.getElementById('panelEmpty');
+    const panelContent = document.getElementById('panelContent');
+
+    // -------------------- UTIL --------------------
+    const NS = 'http://www.w3.org/2000/svg';
+    const el = (name, attrs = {}, children = []) => {
+      const n = document.createElementNS(NS, name);
+      for (const [k,v] of Object.entries(attrs)) {
+        if (k === 'className') n.setAttribute('class', v);
+        else if (k === 'text') n.textContent = v;
+        else n.setAttribute(k, v);
+      }
+      for (const c of children) n.appendChild(c);
+      return n;
+    };
+    const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
+    const clamp = (v,min,max) => Math.max(min, Math.min(max, v));
+
+    function getFeatures() { return (state.data && state.data.features) || []; }
+    function featuresByFloor(floor) { return getFeatures().filter(f => f.properties && f.properties.floor === floor); }
+    function storeFeatures(floor = state.floor) {
+      return featuresByFloor(floor).filter(f => f.properties.kind === 'store' && f.geometry.type === 'Polygon');
+    }
+    function facilityFeatures(floor = state.floor) {
+      return featuresByFloor(floor).filter(f => f.properties.kind === 'facility' && f.geometry.type === 'Point');
+    }
+    function amenityFeatures(floor = state.floor) {
+      return featuresByFloor(floor).filter(f => f.properties.kind === 'amenity');
+    }
+    function poiFeatures(floor = state.floor) {
+      return featuresByFloor(floor).filter(f => f.properties.kind === 'poi');
+    }
+    function getStoreById(id) {
+      return getFeatures().find(f => f.properties && f.properties.kind === 'store' && f.properties.id === id);
+    }
+    function polyPoints(feature) {
+      const ring = feature.geometry.coordinates[0] || [];
+      return ring.slice(0, Math.max(0, ring.length - 1)); // drop closing point
+    }
+    function setPolyPoints(feature, pts) {
+      const ring = pts.map(p => [p[0], p[1]]);
+      ring.push([pts[0][0], pts[0][1]]);
+      feature.geometry.coordinates = [ring];
+    }
+    function bboxOfPoints(pts) {
+      const xs = pts.map(p=>p[0]), ys = pts.map(p=>p[1]);
+      return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+    }
+    function centroid(pts) {
+      let x=0,y=0; pts.forEach(p=>{x+=p[0];y+=p[1];});
+      return [x/pts.length, y/pts.length];
+    }
+    function matchesFilter(feature) {
+      const p = feature.properties;
+      const q = state.query.trim().toLowerCase();
+      const catOk = state.category === 'all' || p.category === state.category;
+      if (!catOk) return false;
+      if (!q) return true;
+      const hay = `${p.name} ${p.unitCode} ${p.category} ${p.id}`.toLowerCase();
+      return hay.includes(q);
+    }
+    function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+    function fmtFloor(f){ return 'Floor ' + f; }
+
+    // -------------------- VIEWPORT TRANSFORM --------------------
+    function applyTransform() {
+      viewport.setAttribute('transform', `translate(${state.panX} ${state.panY}) scale(${state.zoom})`);
+    }
+    function resetView() {
+      state.zoom = 1; state.panX = 0; state.panY = 0; applyTransform();
+    }
+    function zoomAt(clientX, clientY, factor) {
+      const pt = clientToSvg(clientX, clientY);
+      const newZoom = clamp(state.zoom * factor, 0.45, 3.5);
+      const scale = newZoom / state.zoom;
+      // keep point under cursor stable: (pt - pan)/zoom = constant in local coords
+      state.panX = pt.x - scale * (pt.x - state.panX);
+      state.panY = pt.y - scale * (pt.y - state.panY);
+      state.zoom = newZoom;
+      applyTransform();
+    }
+    function clientToSvg(clientX, clientY) {
+      const pt = svg.createSVGPoint();
+      pt.x = clientX; pt.y = clientY;
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return {x:0,y:0};
+      const p = pt.matrixTransform(ctm.inverse());
+      return {x:p.x, y:p.y};
+    }
+    function clientToLocal(clientX, clientY) {
+      const p = clientToSvg(clientX, clientY);
+      return { x: (p.x - state.panX) / state.zoom, y: (p.y - state.panY) / state.zoom };
+    }
+
+
+    // -------------------- RENDERING --------------------
+    function render() {
+      clear(storesLayer); clear(facilitiesLayer); clear(atriumLayer); clear(youAreHereLayer); clear(overlayLayer); clear(routeLayer);
+
+      // Atrium
+      const atriums = amenityFeatures(state.floor).filter(a => a.properties.type === 'atrium');
+      atriums.forEach(a => drawAtrium(a));
+
+      // Route (if any)
+      drawRoute();
+
+      // Stores
+      const stores = storeFeatures(state.floor);
+      stores.forEach(s => drawStore(s));
+
+      // Facilities
+      const facilities = facilityFeatures(state.floor);
+      facilities.forEach(f => drawFacility(f));
+
+      // You are here
+      const poi = poiFeatures(state.floor).find(p => p.properties.type === 'you-are-here');
+      if (poi) drawYouAreHere(poi);
+
+      // Empty floor message
+      const storesOnFloor = storeFeatures(state.floor);
+      if (storesOnFloor.length === 0) {
+        const msg = el('g', {});
+        msg.appendChild(el('text', { x:600, y:390, 'text-anchor':'middle', 'font-size':'22', 'font-weight':'700', fill:'#8a8498', 'font-family':'Inter, system-ui, sans-serif', text:No stores mapped on  }));
+        msg.appendChild(el('text', { x:600, y:420, 'text-anchor':'middle', 'font-size':'13', fill:'#9a95a5', 'font-family':'Inter, system-ui, sans-serif', text:'Switch floors or add store polygons to mall-data.geojson' }));
+        storesLayer.appendChild(msg);
+      }
+
+      // Overlay for selection
+      drawSelectionOverlay();
+
+      updateStatusCounts();
+      updateHashPill();
+    }
+
+    function updateHashPill() {
+      floorPill.textContent = 'Floor ' + state.floor;
+      statusFloor.textContent = 'Floor: ' + state.floor;
+    }
+
+    function updateStatusCounts() {
+      const stores = storeFeatures(state.floor);
+      const visible = stores.filter(matchesFilter).length;
+      matchPill.textContent = visible + (visible === 1 ? ' store' : ' stores');
+      if (stores.length === 0) {
+        statusText.textContent = 'No stores mapped on this floor yet';
+      } else {
+        statusText.textContent = visible + ' of ' + stores.length + ' stores shown';
+      }
+    }
+
+    function drawAtrium(feature) {
+      const [cx, cy] = feature.geometry.coordinates;
+      const g = el('g', { className: 'atrium-group' });
+
+      // Water feature (pill)
+      const poolW = 300, poolH = 150, rx = 75;
+      g.appendChild(el('ellipse', { cx, cy: cy+5, rx: poolW/2 + 10, ry: poolH/2 + 10, fill: '#d7e8ee', opacity: '0.55' }));
+      g.appendChild(el('rect', {
+        x: cx - poolW/2, y: cy - poolH/2, width: poolW, height: poolH, rx: rx, ry: rx,
+        fill: 'url(#waterGrad)', stroke: '#b7d9e8', 'stroke-width': '1.5'
+      }));
+      // water ripples
+      g.appendChild(el('path', { d: `M ${cx-80} ${cy-10} q 20 -10 40 0 t 40 0 t 40 0`, fill:'none', stroke:'#a9d3e6', 'stroke-width':'1.2', opacity:'0.9' }));
+      g.appendChild(el('path', { d: `M ${cx-60} ${cy+15} q 20 -8 40 0 t 40 0 t 30 0`, fill:'none', stroke:'#a9d3e6', 'stroke-width':'1.2', opacity:'0.8' }));
+
+      // Palm trees (left and right)
+      drawPalm(g, cx - 95, cy - 10);
+      drawPalm(g, cx + 95, cy - 10);
+
+      // Planters with shrubs
+      drawPlanter(g, cx - 150, cy + 10);
+      drawPlanter(g, cx + 150, cy + 10);
+
+      // Benches
+      drawBench(g, cx - 55, cy + 78);
+      drawBench(g, cx + 55, cy + 78);
+
+      // Label
+      g.appendChild(el('text', { x: cx, y: cy + poolH/2 + 28, 'text-anchor':'middle', 'font-size':'11', fill:'#7a8794', 'font-family':'Inter, system-ui, sans-serif', text: 'Central Atrium' }));
+
+      atriumLayer.appendChild(g);
+    }
+
+    function drawPalm(g, x, y) {
+      // trunk
+      g.appendChild(el('path', { d: `M ${x-4} ${y+28} q 2 -18 4 -30 q 2 12 4 30 z`, fill:'#b78b5a' }));
+      g.appendChild(el('path', { d: `M ${x-3} ${y+20} l 6 0 M ${x-2.5} ${y+12} l 5 0 M ${x-2} ${y+4} l 4 0`, stroke:'#9a7048', 'stroke-width':'1', fill:'none' }));
+      // fronds
+      const fronds = [
+        `M ${x} ${y-2} q -25 -10 -38 5 q 18 -2 38 2`,
+        `M ${x} ${y-2} q 25 -10 38 5 q -18 -2 -38 2`,
+        `M ${x} ${y-2} q -15 -25 -20 -35 q 10 12 22 35`,
+        `M ${x} ${y-2} q 15 -25 20 -35 q -10 12 -22 35`,
+        `M ${x} ${y-2} q 0 -28 0 -42 q 4 16 2 42`,
+        `M ${x} ${y-2} q -30 5 -42 20 q 20 -8 42 -14`,
+        `M ${x} ${y-2} q 30 5 42 20 q -20 -8 -42 -14`
+      ];
+      fronds.forEach(d => g.appendChild(el('path', { d, fill:'#6aa86a', stroke:'#4f8f52', 'stroke-width':'0.8' })));
+    }
+
+    function drawPlanter(g, x, y) {
+      g.appendChild(el('rect', { x:x-18, y:y-10, width:36, height:24, rx:8, fill:'#e8e1d3', stroke:'#cfc6b4', 'stroke-width':'1' }));
+      // shrub
+      g.appendChild(el('circle', { cx:x-7, cy:y-10, r:10, fill:'#7fba7a' }));
+      g.appendChild(el('circle', { cx:x+6, cy:y-12, r:11, fill:'#6eae6a' }));
+      g.appendChild(el('circle', { cx:x, cy:y-18, r:9, fill:'#8ac686' }));
+    }
+
+    function drawBench(g, x, y) {
+      g.appendChild(el('rect', { x:x-22, y:y-6, width:44, height:12, rx:3, fill:'#d6b48a', stroke:'#b99263', 'stroke-width':'0.8' }));
+      g.appendChild(el('rect', { x:x-20, y:y-10, width:40, height:4, rx:2, fill:'#debC90', stroke:'#b99263', 'stroke-width':'0.6' }));
+      g.appendChild(el('line', { x1:x-16, y1:y+6, x2:x-16, y2:y+12, stroke:'#9a7a58', 'stroke-width':'1.2' }));
+      g.appendChild(el('line', { x1:x+16, y1:y+6, x2:x+16, y2:y+12, stroke:'#9a7a58', 'stroke-width':'1.2' }));
+    }
+
+    function storeIcon(iconType) {
+      const g = el('g', { className: 'store-icon' });
+      const common = { stroke:'#657182', 'stroke-width':'1.3', fill:'none', 'stroke-linecap':'round', 'stroke-linejoin':'round' };
+      // small shopfront base
+      g.appendChild(el('path', { d:'M -14 8 L -14 -2 L -10 -10 L 10 -10 L 14 -2 L 14 8 Z', ...common, fill:'#f7f6fb' }));
+      g.appendChild(el('path', { d:'M -14 -2 L 14 -2', ...common }));
+      // awning stripes
+      g.appendChild(el('path', { d:'M -10 -10 L -8 -2 M -2 -10 L -1 -2 M 6 -10 L 5 -2', stroke:'#8a93a3', 'stroke-width':'1' }));
+      // door
+      g.appendChild(el('rect', { x:-4, y:0, width:8, height:8, rx:1, stroke:'#7a8492', 'stroke-width':'1', fill:'#eef0f6' }));
+
+      // category glyph
+      const glyph = el('g', { stroke:'#6f63a8', 'stroke-width':'1.2', fill:'none', 'stroke-linecap':'round', 'stroke-linejoin':'round' });
+      if (iconType === 'fashion') {
+        glyph.appendChild(el('path', { d:'M -2 -18 l 2 2 l 2 -2 l 3 2 l -2 3 h -6 l -2 -3 z' }));
+      } else if (iconType === 'sports') {
+        glyph.appendChild(el('circle', { cx:0, cy:-15, r:4.5 }));
+        glyph.appendChild(el('path', { d:'M -4.5 -15 h 9 M 0 -19.5 v 9 M -3 -18 c 2 2 2 4 0 6 M 3 -18 c -2 2 -2 4 0 6' }));
+      } else if (iconType === 'tech') {
+        glyph.appendChild(el('rect', { x:-6, y:-20, width:12, height:8, rx:1.2 }));
+        glyph.appendChild(el('path', { d:'M -3 -12 h 6' }));
+      } else if (iconType === 'beauty') {
+        glyph.appendChild(el('path', { d:'M -3 -21 c 0 3 -2 4 -2 6 a 2.5 2.5 0 0 0 5 0 c 0 -2 -2 -3 -2 -6 z' }));
+        glyph.appendChild(el('path', { d:'M 3 -20 h 3 v 6 h -3 z M 3 -14 h 3' }));
+      } else if (iconType === 'books') {
+        glyph.appendChild(el('path', { d:'M -6 -19 h 5 a 2 2 0 0 1 2 2 v 6 a 2 2 0 0 0 -2 -2 h -5 z M 6 -19 h -5 a 2 2 0 0 0 -2 2 v 6 a 2 2 0 0 1 2 -2 h 5 z' }));
+      } else if (iconType === 'home') {
+        glyph.appendChild(el('path', { d:'M -6 -14 l 6 -6 l 6 6 M -4 -15 v 5 h 8 v -5' }));
+      } else if (iconType === 'kids') {
+        glyph.appendChild(el('circle', { cx:-3.5, cy:-16, r:2 }));
+        glyph.appendChild(el('circle', { cx:3.5, cy:-16, r:2 }));
+        glyph.appendChild(el('path', { d:'M -6 -12 c 2 -2 4 -2 6 0 c 2 -2 4 -2 6 0' }));
+      } else if (iconType === 'lifestyle') {
+        glyph.appendChild(el('path', { d:'M 0 -20 c 2 2 5 2 5 5 c 0 3 -2 4 -5 7 c -3 -3 -5 -4 -5 -7 c 0 -3 3 -3 5 -5 z' }));
+      } else {
+        glyph.appendChild(el('circle', { cx:0, cy:-16, r:4 }));
+      }
+      g.appendChild(glyph);
+      return g;
+    }
+
+    function drawDoorSwing(g, pts, entrance) {
+      if (!entrance) return;
+      const b = bboxOfPoints(pts);
+      const t = clamp(entrance.t ?? 0.5, 0.15, 0.85);
+      let x,y, arc;
+      const r = 18;
+      if (entrance.edge === 'bottom') {
+        x = b.minX + (b.maxX-b.minX)*t; y = b.maxY;
+        arc = `M ${x-r} ${y} A ${r} ${r} 0 0 1 ${x} ${y+r}`;
+        g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
+        g.appendChild(el('line', { x1:x, y1:y, x2:x, y2:y+r, stroke:'#7b74a8', 'stroke-width':'0.8' }));
+      } else if (entrance.edge === 'top') {
+        x = b.minX + (b.maxX-b.minX)*t; y = b.minY;
+        arc = `M ${x+r} ${y} A ${r} ${r} 0 0 1 ${x} ${y-r}`;
+        g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
+        g.appendChild(el('line', { x1:x, y1:y, x2:x, y2:y-r, stroke:'#7b74a8', 'stroke-width':'0.8' }));
+      } else if (entrance.edge === 'left') {
+        x = b.minX; y = b.minY + (b.maxY-b.minY)*t;
+        arc = `M ${x} ${y-r} A ${r} ${r} 0 0 1 ${x-r} ${y}`;
+        g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
+        g.appendChild(el('line', { x1:x, y1:y, x2:x-r, y2:y, stroke:'#7b74a8', 'stroke-width':'0.8' }));
+      } else if (entrance.edge === 'right') {
+        x = b.maxX; y = b.minY + (b.maxY-b.minY)*t;
+        arc = `M ${x} ${y+r} A ${r} ${r} 0 0 1 ${x+r} ${y}`;
+        g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
+        g.appendChild(el('line', { x1:x, y1:y, x2:x+r, y2:y, stroke:'#7b74a8', 'stroke-width':'0.8' }));
+      }
+    }
+
+    function drawStore(feature) {
+      const p = feature.properties;
+      const pts = polyPoints(feature);
+      const b = bboxOfPoints(pts);
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const isSelected = state.selectedId === p.id;
+      const dimmed = !matchesFilter(feature);
+
+      const g = el('g', {
+        className: `store-group${isSelected ? ' selected' : ''}${dimmed ? ' dimmed' : ''}`,
+        'data-id': p.id
+      });
+
+      const pointsAttr = pts.map(pt => pt.join(',')).join(' ');
+      const shape = el('polygon', {
+        points: pointsAttr,
+        fill: isSelected ? '#D3C4F7' : (p.color || '#E6DEFA'),
+        stroke: isSelected ? '#2F80ED' : '#4B3FA8',
+        'stroke-width': isSelected ? '2.2' : '1.5',
+        rx: '10',
+        className: 'store-shape'
+      });
+      g.appendChild(shape);
+
+      // door swing
+      drawDoorSwing(g, pts, p.entrance);
+
+      // label
+      const label = el('g', { className: 'store-label', transform: `translate(${cx}, ${cy})` });
+      const icon = storeIcon(p.iconType);
+      icon.setAttribute('transform', 'translate(0,-8)');
+      label.appendChild(icon);
+
+      const name = el('text', { y: 28, 'text-anchor':'middle', className:'label-name', text: p.name });
+      const code = el('text', { y: 44, 'text-anchor':'middle', className:'label-code', text: p.unitCode });
+      label.appendChild(name);
+      label.appendChild(code);
+      g.appendChild(label);
+
+      // events
+      g.addEventListener('mouseenter', (e) => onStoreHover(e, feature));
+      g.addEventListener('mousemove', (e) => moveTooltip(e));
+      g.addEventListener('mouseleave', hideTooltip);
+      g.addEventListener('click', (e) => onStoreClick(e, feature));
+
+      storesLayer.appendChild(g);
+    }
+
+
+    function drawFacility(feature) {
+      const p = feature.properties;
+      const [x,y] = feature.geometry.coordinates;
+      const g = el('g', { className: 'facility-group', transform: `translate(${x},${y})` });
+
+      const size = 48;
+      const half = size/2;
+      let bg = '#6f7782';
+      let iconColor = '#ffffff';
+
+      if (p.type === 'restroom') bg = '#1E6FD9';
+      if (p.type === 'stairs') { bg = '#f2f3f5'; iconColor = '#666f7a'; }
+      if (p.type === 'elevator') bg = '#3a3f47';
+      if (p.type === 'escalator') bg = '#3a3f47';
+
+      g.appendChild(el('rect', {
+        x: -half, y: -half, width: size, height: size, rx: 12, ry: 12,
+        fill: bg, stroke: p.type === 'stairs' ? '#d5d9e0' : 'none', 'stroke-width': p.type === 'stairs' ? '1' : '0',
+        filter: 'url(#softShadow)'
+      }));
+
+      const icon = el('g', { stroke: iconColor, fill: 'none', 'stroke-width':'1.6', 'stroke-linecap':'round', 'stroke-linejoin':'round' });
+      if (p.type === 'restroom') {
+        // woman
+        icon.appendChild(el('circle', { cx:-8, cy:-8, r:2.2, fill:iconColor, stroke:'none' }));
+        icon.appendChild(el('path', { d:'M -8 -5 l -4 6 h 3 l -1 6 M -8 -5 l 4 6 h -3 l 1 6', stroke:iconColor }));
+        // divider
+        icon.appendChild(el('line', { x1:0, y1:-12, x2:0, y2:12, stroke:'rgba(255,255,255,0.7)', 'stroke-width':'1' }));
+        // man
+        icon.appendChild(el('circle', { cx:8, cy:-8, r:2.2, fill:iconColor, stroke:'none' }));
+        icon.appendChild(el('path', { d:'M 8 -5 v 6 m -4 -2 l 4 -2 l 4 2 M 6 1 l 1 8 M 10 1 l -1 8', stroke:iconColor }));
+      } else if (p.type === 'stairs') {
+        icon.appendChild(el('path', { d:'M -12 10 h 6 v -5 h 5 v -5 h 5 v -5 h 6', stroke:iconColor }));
+        icon.appendChild(el('path', { d:'M 10 -8 l 3 0 l 0 3', stroke:iconColor }));
+      } else if (p.type === 'elevator') {
+        icon.appendChild(el('rect', { x:-10, y:-10, width:20, height:20, rx:2, stroke:iconColor }));
+        icon.appendChild(el('line', { x1:0, y1:-10, x2:0, y2:10, stroke:iconColor }));
+        icon.appendChild(el('path', { d:'M -5 -3 l 2 -2 l 2 2 M 5 3 l -2 2 l -2 -2', stroke:iconColor }));
+      } else if (p.type === 'escalator') {
+        icon.appendChild(el('path', { d:'M -12 8 h 6 l 8 -10 h 6', stroke:iconColor }));
+        icon.appendChild(el('circle', { cx:7, cy:-9, r:1.8, fill:iconColor, stroke:'none' }));
+        icon.appendChild(el('path', { d:'M 2 2 l 4 -4 l 2 1', stroke:iconColor }));
+      }
+      g.appendChild(icon);
+
+      g.appendChild(el('text', {
+        x:0, y: half + 14, 'text-anchor':'middle', className:'facility-label', text: p.label || p.type
+      }));
+
+      facilitiesLayer.appendChild(g);
+    }
+
+    function drawYouAreHere(feature) {
+      const [x,y] = feature.geometry.coordinates;
+      const g = el('g', { className:'you-are-here', transform:`translate(${x},${y})` });
+      // pulse
+      g.appendChild(el('circle', { cx:0, cy:0, r:16, fill:'#2F80ED', opacity:'0.15' }));
+      g.appendChild(el('circle', { cx:0, cy:0, r:9, fill:'#2F80ED', opacity:'0.2' }));
+      // pin
+      g.appendChild(el('path', {
+        d:'M0 -26c-7 0-13 5.6-13 12.6C-13 -4 0 10 0 10S13-4 13-13.4C13-20.4 7-26 0-26z',
+        fill:'#2F80ED', stroke:'#1f63c7', 'stroke-width':'1'
+      }));
+      g.appendChild(el('circle', { cx:0, cy:-13, r:5.5, fill:'#ffffff' }));
+      g.appendChild(el('circle', { cx:0, cy:-13, r:2.2, fill:'#2F80ED' }));
+      g.appendChild(el('text', { x:0, y:24, 'text-anchor':'middle', 'font-size':'11px', 'font-weight':'700', fill:'#2F80ED', 'font-family':'Inter, system-ui, sans-serif', text:'You are here' }));
+      youAreHereLayer.appendChild(g);
+    }
+
+    function drawSelectionOverlay() {
+      clear(overlayLayer);
+      if (!state.selectedId) return;
+      const feature = getStoreById(state.selectedId);
+      if (!feature || feature.properties.floor !== state.floor) return;
+      const pts = polyPoints(feature);
+      const b = bboxOfPoints(pts);
+      const cx = (b.minX + b.maxX)/2;
+      const cy = (b.minY + b.maxY)/2;
+
+      // crosshairs across full canvas
+      overlayLayer.appendChild(el('line', { x1:0, y1:cy, x2:1200, y2:cy, className:'crosshair' }));
+      overlayLayer.appendChild(el('line', { x1:cx, y1:0, x2:cx, y2:800, className:'crosshair' }));
+
+      // selection outline
+      const pointsAttr = pts.map(pt => pt.join(',')).join(' ');
+      overlayLayer.appendChild(el('polygon', { points: pointsAttr, className:'selection-outline' }));
+
+      // handles
+      if (state.editMode) {
+        const handles = getHandles(b);
+        handles.forEach(h => {
+          overlayLayer.appendChild(el('rect', {
+            x: h.x - 5, y: h.y - 5, width: 10, height: 10,
+            fill: '#2F80ED', stroke: '#ffffff', 'stroke-width': '1.5',
+            className: `handle ${h.cursor}`,
+            'data-handle': h.name,
+            style: `cursor:${h.cssCursor}`
+          }));
+        });
+      } else {
+        // show corner/edge markers in view mode too (visual like spec)
+        const handles = getHandles(b);
+        handles.forEach(h => {
+          overlayLayer.appendChild(el('rect', {
+            x: h.x - 4.5, y: h.y - 4.5, width: 9, height: 9,
+            fill: '#2F80ED', stroke: '#ffffff', 'stroke-width': '1.2',
+            rx: 1
+          }));
+        });
+      }
+    }
+
+    function getHandles(b) {
+      const mx = (b.minX + b.maxX)/2;
+      const my = (b.minY + b.maxY)/2;
+      return [
+        {name:'nw', x:b.minX, y:b.minY, cursor:'nw', cssCursor:'nwse-resize'},
+        {name:'n',  x:mx,     y:b.minY, cursor:'n',  cssCursor:'ns-resize'},
+        {name:'ne', x:b.maxX, y:b.minY, cursor:'ne', cssCursor:'nesw-resize'},
+        {name:'e',  x:b.maxX, y:my,     cursor:'e',  cssCursor:'ew-resize'},
+        {name:'se', x:b.maxX, y:b.maxY, cursor:'se', cssCursor:'nwse-resize'},
+        {name:'s',  x:mx,     y:b.maxY, cursor:'s',  cssCursor:'ns-resize'},
+        {name:'sw', x:b.minX, y:b.maxY, cursor:'sw', cssCursor:'nesw-resize'},
+        {name:'w',  x:b.minX, y:my,     cursor:'w',  cssCursor:'ew-resize'}
+      ];
+    }
+
+    function drawRoute() {
+      clear(routeLayer);
+      if (!state.routeTargetId) return;
+      const target = getStoreById(state.routeTargetId);
+      if (!target || target.properties.floor !== state.floor) return;
+      const you = poiFeatures(state.floor).find(p => p.properties.type === 'you-are-here');
+      if (!you) return;
+      const [sx, sy] = you.geometry.coordinates;
+      const tpts = polyPoints(target);
+      const b = bboxOfPoints(tpts);
+      // aim for entrance point
+      let tx = (b.minX+b.maxX)/2, ty = (b.minY+b.maxY)/2;
+      const en = target.properties.entrance;
+      if (en) {
+        const t = en.t ?? 0.5;
+        if (en.edge === 'bottom') { tx = b.minX + (b.maxX-b.minX)*t; ty = b.maxY + 8; }
+        if (en.edge === 'top') { tx = b.minX + (b.maxX-b.minX)*t; ty = b.minY - 8; }
+        if (en.edge === 'left') { tx = b.minX - 8; ty = b.minY + (b.maxY-b.minY)*t; }
+        if (en.edge === 'right') { tx = b.maxX + 8; ty = b.minY + (b.maxY-b.minY)*t; }
+      }
+      // simple L-shaped route through corridor
+      const midY = sy;
+      const d = `M ${sx} ${sy} L ${tx} ${sy} L ${tx} ${ty}`;
+      routeLayer.appendChild(el('path', { d, className:'route-line' }));
+      // end dot
+      routeLayer.appendChild(el('circle', { cx: tx, cy: ty, r:5, fill:'#2F80ED' }));
+      routeLayer.appendChild(el('circle', { cx: tx, cy: ty, r:9, fill:'none', stroke:'#2F80ED', 'stroke-width':'1.5', opacity:'0.5' }));
+    }
+
+
+    // -------------------- INTERACTION --------------------
+    function onStoreHover(e, feature) {
+      if (state.dragging) return;
+      const g = e.currentTarget;
+      if (!g.classList.contains('dimmed')) g.classList.add('hovered');
+      const p = feature.properties;
+      ttName.textContent = p.name;
+      ttMeta.textContent = `${p.unitCode} Â· ${p.category}`;
+      tooltip.style.display = 'block';
+      moveTooltip(e);
+    }
+    function moveTooltip(e) {
+      if (tooltip.style.display === 'none') return;
+      const pad = 14;
+      let x = e.clientX + 14;
+      let y = e.clientY + 14;
+      const rect = tooltip.getBoundingClientRect();
+      const tw = rect.width || 180;
+      const th = rect.height || 50;
+      if (x + tw + pad > window.innerWidth) x = e.clientX - tw - 12;
+      if (y + th + pad > window.innerHeight) y = e.clientY - th - 12;
+      tooltip.style.left = x + 'px';
+      tooltip.style.top = y + 'px';
+    }
+    function hideTooltip() { tooltip.style.display = 'none'; }
+
+    function onStoreClick(e, feature) {
+      e.stopPropagation();
+      if (suppressNextClick) { suppressNextClick = false; return; }
+      if (state.dragging && state.dragging.moved) return;
+      // in edit mode, click still selects
+      selectStore(feature.properties.id);
+    }
+
+    function selectStore(id) {
+      state.selectedId = id;
+      state.routeTargetId = null;
+      render();
+      openPanel(id);
+    }
+
+    function clearSelection() {
+      state.selectedId = null;
+      state.routeTargetId = null;
+      render();
+      closePanel();
+    }
+
+    function openPanel(id) {
+      const f = getStoreById(id);
+      if (!f) { closePanel(); return; }
+      const p = f.properties;
+      panelEmpty.style.display = 'none';
+      panelContent.style.display = 'block';
+      document.getElementById('panelName').textContent = p.name;
+      document.getElementById('panelUnit').textContent = p.unitCode;
+      document.getElementById('panelCategory').textContent = p.category;
+      document.getElementById('panelHours').textContent = p.hours || 'Hours not available';
+      document.getElementById('panelLocation').textContent = `${fmtFloor(p.floor)} Â· Unit ${p.unitCode}`;
+      document.getElementById('directionsNoteWrap').style.display = 'none';
+      document.getElementById('directionsNote').textContent = '';
+    }
+    function closePanel() {
+      panelEmpty.style.display = 'block';
+      panelContent.style.display = 'none';
+      document.getElementById('directionsNoteWrap').style.display = 'none';
+    }
+
+    // Panel buttons
+    document.getElementById('directionsBtn').addEventListener('click', () => {
+      if (!state.selectedId) return;
+      const f = getStoreById(state.selectedId);
+      if (!f) return;
+      state.routeTargetId = state.selectedId;
+      render();
+      const p = f.properties;
+      const note = `From "You are here", follow the dashed blue path toward ${p.name} (${p.unitCode}). The destination is on ${fmtFloor(p.floor)} near the ${describeEntrance(p)}.`;
+      const wrap = document.getElementById('directionsNoteWrap');
+      const elNote = document.getElementById('directionsNote');
+      elNote.textContent = note;
+      wrap.style.display = 'block';
+    });
+    document.getElementById('clearBtn').addEventListener('click', clearSelection);
+
+    function describeEntrance(p) {
+      const e = p.entrance;
+      if (!e) return 'store entrance';
+      if (e.edge === 'top') return 'upper corridor side';
+      if (e.edge === 'bottom') return 'lower corridor side';
+      if (e.edge === 'left') return 'left corridor side';
+      if (e.edge === 'right') return 'right corridor side';
+      return 'store entrance';
+    }
+
+    // Search & category
+    searchInput.addEventListener('input', (e) => {
+      state.query = e.target.value;
+      render();
+    });
+    document.getElementById('categoryFilters').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-category]');
+      if (!btn) return;
+      state.category = btn.dataset.category;
+      document.querySelectorAll('#categoryFilters .chip').forEach(c => c.classList.toggle('active', c.dataset.category === state.category));
+      render();
+    });
+
+    // Floor switcher
+    document.querySelectorAll('.floor-btn[data-floor]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        setFloor(btn.dataset.floor);
+      });
+    });
+    function setFloor(floor) {
+      state.floor = floor;
+      state.routeTargetId = null;
+      // keep selection only if on same floor
+      if (state.selectedId) {
+        const f = getStoreById(state.selectedId);
+        if (!f || f.properties.floor !== floor) {
+          // keep panel info but clear map selection overlay; simpler to clear
+          // but better UX: keep selection if switching back. We'll keep selectedId but overlay won't show.
+        }
+      }
+      document.querySelectorAll('.floor-btn[data-floor]').forEach(b => b.classList.toggle('active', b.dataset.floor === floor));
+      render();
+      // if selected store not on this floor, hide panel selection hint
+      if (state.selectedId) {
+        const f = getStoreById(state.selectedId);
+        if (!f || f.properties.floor !== floor) {
+          closePanel();
+          // keep selectedId so switching back restores? we'll clear for clarity
+          state.selectedId = null;
+          render();
+        }
+      }
+    }
+
+    // Zoom controls
+    document.getElementById('zoomIn').addEventListener('click', () => zoomAtCenter(1.18));
+    document.getElementById('zoomOut').addEventListener('click', () => zoomAtCenter(1/1.18));
+    document.getElementById('zoomReset').addEventListener('click', resetView);
+    document.getElementById('locateBtn').addEventListener('click', locateYouAreHere);
+
+    function zoomAtCenter(factor) {
+      const r = mapViewport.getBoundingClientRect();
+      zoomAt(r.left + r.width/2, r.top + r.height/2, factor);
+    }
+
+    function locateYouAreHere() {
+      const you = poiFeatures(state.floor).find(p => p.properties.type === 'you-are-here');
+      if (!you) {
+        statusText.textContent = 'No "You are here" marker on this floor';
+        return;
+      }
+      const [x,y] = you.geometry.coordinates;
+      // center on point
+      const r = mapViewport.getBoundingClientRect();
+      const center = clientToSvg(r.left + r.width/2, r.top + r.height/2);
+      const targetZoom = Math.max(state.zoom, 1.2);
+      state.zoom = targetZoom;
+      state.panX = center.x - x * state.zoom;
+      state.panY = center.y - y * state.zoom;
+      applyTransform();
+      // brief pulse by re-render
+      render();
+    }
+
+    // Wheel zoom
+    mapViewport.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.1 : 1/1.1;
+      zoomAt(e.clientX, e.clientY, factor);
+    }, { passive: false });
+
+    // Pan / edit drag
+    mapViewport.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+
+    function onPointerDown(e) {
+      if (e.button !== 0) return;
+      const handleEl = e.target.closest('[data-handle]');
+      const storeGroup = e.target.closest('.store-group');
+
+      if (state.editMode && handleEl && state.selectedId) {
+        e.preventDefault();
+        const feature = getStoreById(state.selectedId);
+        if (!feature) return;
+        const local = clientToLocal(e.clientX, e.clientY);
+        state.dragging = {
+          type: 'resize',
+          handle: handleEl.getAttribute('data-handle'),
+          startLocal: local,
+          startPoints: polyPoints(feature).map(p => [p[0],p[1]]),
+          featureId: state.selectedId,
+          moved: false
+        };
+        mapViewport.setPointerCapture(e.pointerId);
+        hideTooltip();
+        return;
+      }
+
+      if (state.editMode && storeGroup) {
+        const id = storeGroup.getAttribute('data-id');
+        const feature = getStoreById(id);
+        if (feature) {
+          e.preventDefault();
+          selectStore(id);
+          const local = clientToLocal(e.clientX, e.clientY);
+          state.dragging = {
+            type: 'move',
+            startLocal: local,
+            startPoints: polyPoints(feature).map(p => [p[0],p[1]]),
+            featureId: id,
+            moved: false
+          };
+          mapViewport.setPointerCapture(e.pointerId);
+          hideTooltip();
+          return;
+        }
+      }
+
+      // pan (background drag)
+      if (storeGroup && !state.editMode) {
+        // allow click to select; don't start pan
+        return;
+      }
+      e.preventDefault();
+      const local = clientToLocal(e.clientX, e.clientY);
+      state.dragging = { type:'pan', startClient:{x:e.clientX,y:e.clientY}, startPan:{x:state.panX,y:state.panY}, startLocal:local, moved:false };
+      mapViewport.classList.add('panning');
+      try { mapViewport.setPointerCapture(e.pointerId); } catch(err) {}
+    }
+
+    function onPointerMove(e) {
+      if (!state.dragging) return;
+      const d = state.dragging;
+      if (d.type === 'pan') {
+        const dx = e.clientX - d.startClient.x;
+        const dy = e.clientY - d.startClient.y;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) d.moved = true;
+        state.panX = d.startPan.x + dx;
+        state.panY = d.startPan.y + dy;
+        applyTransform();
+        return;
+      }
+
+      const local = clientToLocal(e.clientX, e.clientY);
+      const dx = local.x - d.startLocal.x;
+      const dy = local.y - d.startLocal.y;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) d.moved = true;
+      const feature = getStoreById(d.featureId);
+      if (!feature) return;
+
+      if (d.type === 'move') {
+        const newPts = d.startPoints.map(p => [p[0] + dx, p[1] + dy]);
+        setPolyPoints(feature, newPts);
+        render();
+        openPanel(d.featureId);
+      } else if (d.type === 'resize') {
+        const b = bboxOfPoints(d.startPoints);
+        let minX=b.minX, minY=b.minY, maxX=b.maxX, maxY=b.maxY;
+        const h = d.handle;
+        if (h.includes('e')) maxX = Math.max(minX + 60, b.maxX + dx);
+        if (h.includes('w')) minX = Math.min(maxX - 60, b.minX + dx);
+        if (h.includes('s')) maxY = Math.max(minY + 60, b.maxY + dy);
+        if (h.includes('n')) minY = Math.min(maxY - 60, b.minY + dy);
+        const newPts = [[minX,minY],[maxX,minY],[maxX,maxY],[minX,maxY]];
+        setPolyPoints(feature, newPts);
+        render();
+        openPanel(d.featureId);
+      }
+    }
+
+    let suppressNextClick = false;
+    function onPointerUp(e) {
+      if (!state.dragging) return;
+      const d = state.dragging;
+      if (d.moved) suppressNextClick = true;
+      state.dragging = null;
+      mapViewport.classList.remove('panning');
+    }
+
+    // Click on empty area clears selection (unless pan moved)
+    mapViewport.addEventListener('click', (e) => {
+      if (suppressNextClick) { suppressNextClick = false; return; }
+      if (e.target.closest('.store-group')) return;
+      if (e.target.closest('[data-handle]')) return;
+      clearSelection();
+    });
+
+    // Edit mode toggle
+    const editToggle = document.getElementById('editToggle');
+    editToggle.addEventListener('click', () => {
+      state.editMode = !state.editMode;
+      editToggle.classList.toggle('active', state.editMode);
+      editToggle.setAttribute('aria-pressed', String(state.editMode));
+      mapViewport.classList.toggle('edit-mode', state.editMode);
+      statusEdit.textContent = state.editMode ? 'Edit mode: drag stores, resize with handles' : 'Browse mode';
+      document.getElementById('mapHint').textContent = state.editMode
+        ? 'Edit mode: drag a store to move Â· drag blue handles to resize'
+        : 'Scroll to zoom Â· Drag to pan Â· Click a store for details';
+      render();
+    });
+
+    // Export
+    document.getElementById('exportBtn').addEventListener('click', exportGeoJSON);
+    function exportGeoJSON() {
+      if (!state.data) return;
+      const out = JSON.stringify(state.data, null, 2);
+      const blob = new Blob([out], { type: 'application/geo+json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mall-floorplan.geojson';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      statusText.textContent = 'GeoJSON exported';
+    }
+
+
+    // -------------------- LOAD / INIT --------------------
+    async function loadData() {
+      // Primary: load from the GeoJSON file (same folder). Fallback: embedded SAMPLE_DATA.
+      try {
+        const res = await fetch('./mall-data.geojson', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const json = await res.json();
+        if (!json || json.type !== 'FeatureCollection' || !Array.isArray(json.features)) {
+          throw new Error('Invalid GeoJSON');
+        }
+        state.data = json;
+        statusText.textContent = 'Loaded mall-data.geojson';
+      } catch (err) {
+        console.warn('Could not load mall-data.geojson, using embedded sample data.', err);
+        state.data = JSON.parse(JSON.stringify(SAMPLE_DATA));
+        statusText.textContent = 'Loaded embedded sample data';
+      }
+
+      // ensure all store features have required props
+      for (const f of getFeatures()) {
+        if (f.properties && f.properties.kind === 'store') {
+          f.properties.hours = f.properties.hours || '10:00 AM - 10:00 PM';
+          f.properties.color = f.properties.color || '#E6DEFA';
+        }
+      }
+
+      const defaultFloor = (state.data && state.data.properties && state.data.properties.defaultFloor) || 'L2';
+      state.floor = floors.includes(defaultFloor) ? defaultFloor : 'L2';
+      document.querySelectorAll('.floor-btn[data-floor]').forEach(b => b.classList.toggle('active', b.dataset.floor === state.floor));
+      render();
+    }
+
+    // Keyboard escape to clear selection
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') clearSelection();
+      if ((e.key === '+' || e.key === '=') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); zoomAtCenter(1.18); }
+      if ((e.key === '-' ) && (e.ctrlKey || e.metaKey)) { e.preventDefault(); zoomAtCenter(1/1.18); }
+      if (e.key === '0' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); resetView(); }
+    });
+
+    // Initial render (empty) then load
+    applyTransform();
+    loadData();
+  })();
+  </script>
+</body>
+</html>
+
+
+
+
+

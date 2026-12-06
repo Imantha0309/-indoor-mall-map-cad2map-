@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CAD to Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #667085;
+    --line: #e4e7ec; --accent: #2457d6; --danger: #b42318;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  #app { display: grid; grid-template-columns: 320px 1fr; height: 100%; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px; }
+  h1 { font-size: 17px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: 13px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 20px 0 8px; }
+  label { display: block; font-size: 13px; margin: 10px 0 4px; }
+  input[type=text], input[type=number], input[type=file] {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff;
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; min-height: 16px; }
+  .hint.ok { color: #067647; }
+  .hint.err { color: var(--danger); }
+  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 9px 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; width: 100%; margin-top: 14px; font-weight: 600; }
+  button:disabled { opacity: .55; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 12px; }
+  .status { margin-top: 12px; font-size: 13px; }
+  .status.err { color: var(--danger); }
+  .layer { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); flex: none; }
+  .layer .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer .count { color: var(--muted); font-size: 12px; }
+  .layer-actions { display: flex; gap: 6px; margin-bottom: 6px; }
+  .layer-actions button { padding: 4px 8px; font-size: 12px; }
+  #map { height: 100%; }
+  .leaflet-popup-content { font-size: 13px; }
+  .leaflet-popup-content table { border-collapse: collapse; }
+  .leaflet-popup-content td { padding: 2px 8px 2px 0; vertical-align: top; }
+  .leaflet-popup-content td:first-child { color: var(--muted); }
+  .cad-text { background: none; border: none; }
+  .cad-text span { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap;
+    line-height: 1; color: #222; text-shadow: 0 0 2px #fff, 0 0 2px #fff; pointer-events: none; }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    aside { max-height: 46vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <h1>CAD to Map</h1>
+    <p class="sub">Upload a DXF or DWG drawing and view it on a web map.</p>
+
+    <form id="form">
+      <label for="file">Drawing file</label>
+      <input id="file" type="file" accept=".dxf,.dwg" required>
+
+      <label for="epsg">Drawing coordinate system (EPSG)</label>
+      <input id="epsg" type="number" min="1" placeholder="e.g. 5235 or 32644" required>
+      <div id="crsHint" class="hint"></div>
+
+      <details>
+        <summary>Advanced</summary>
+        <label for="scale">Unit scale to CRS units</label>
+        <input id="scale" type="number" step="any" value="1" min="0.0000001">
+        <div class="hint">Use 0.001 if the drawing is in mm and the CRS is in metres.</div>
+        <div class="row">
+          <div><label for="ox">Offset X</label><input id="ox" type="number" step="any" value="0"></div>
+          <div><label for="oy">Offset Y</label><input id="oy" type="number" step="any" value="0"></div>
+        </div>
+      </details>
+
+      <button id="go" class="primary" type="submit">Convert and show</button>
+    </form>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+
+    <div id="results" hidden>
+      <h2>Layers</h2>
+      <div class="layer-actions">
+        <button type="button" id="allOn">All on</button>
+        <button type="button" id="allOff">All off</button>
+      </div>
+      <div id="layers"></div>
+
+      <h2>Export</h2>
+      <button type="button" id="export">Download GeoJSON</button>
+    </div>
+  </aside>
+  <div id="map" aria-label="Map"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map', { zoomControl: true }).setView([7.8731, 80.7718], 7);
+
+const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+});
+const satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+  maxZoom: 19, attribution: 'Tiles &copy; Esri'
+});
+street.addTo(map);
+L.control.layers({ 'Street': street, 'Satellite': satellite }, null, { position: 'topright' }).addTo(map);
+
+const $ = id => document.getElementById(id);
+let data = null;            // last GeoJSON result
+let layerGroups = {};       // layer name -> L.LayerGroup
+let lastFileName = 'drawing';
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function setStatus(msg, isErr) {
+  const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (isErr ? ' err' : '');
+}
+
+// Live CRS lookup so the user can confirm the EPSG code
+let crsTimer;
+$('epsg').addEventListener('input', () => {
+  clearTimeout(crsTimer);
+  const v = $('epsg').value.trim(); const hint = $('crsHint');
+  if (!v) { hint.textContent = ''; hint.className = 'hint'; return; }
+  crsTimer = setTimeout(async () => {
+    try {
+      const r = await fetch('/api/crs/' + encodeURIComponent(v));
+      if (!r.ok) throw new Error();
+      const j = await r.json();
+      hint.textContent = j.name + (j.unit ? ' (' + j.unit + ')' : '');
+      hint.className = 'hint ok';
+    } catch { hint.textContent = 'Unknown EPSG code'; hint.className = 'hint err'; }
+  }, 300);
+});
+
+function popupHtml(p) {
+  const rows = [['Layer', p.layer], ['Type', p.type]];
+  if (p.text) rows.push(['Text', p.text]);
+  if (p.closed) rows.push(['Closed', 'yes']);
+  return '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>';
+}
+
+// CAD text is sized in real-world units, so scale it with the map zoom and
+// hide it when it would be too small to read (avoids overlapping label piles).
+let labels = [];
+function styleLabel(m) {
+  const el = m.getElement(); if (!el) return;
+  const span = el.firstChild; if (!span) return;
+  const lat = m.getLatLng().lat;
+  const mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, map.getZoom());
+  const px = m._hm / mpp;
+  if (px < 6) { span.style.display = 'none'; return; }
+  span.style.display = '';
+  span.textContent = m._txt;
+  span.style.fontSize = Math.min(px, 60) + 'px';
+}
+map.on('zoomend', () => labels.forEach(styleLabel));
+
+function render(fc) {
+  Object.values(layerGroups).forEach(g => map.removeLayer(g));
+  layerGroups = {}; labels = [];
+  fc.cad.layers.forEach(l => { layerGroups[l.name] = L.layerGroup().addTo(map); });
+
+  fc.features.forEach(f => {
+    const p = f.properties; const color = p.color;
+    let item;
+    if (f.geometry.type === 'Point') {
+      const [lon, lat] = f.geometry.coordinates;
+      if (p.text) {
+        item = L.marker([lat, lon], {
+          icon: L.divIcon({ className: 'cad-text', html: '<span></span>', iconSize: [0, 0] })
+        });
+        item._hm = p.height_m || 2;           // text height in metres
+        item._txt = p.text;
+        item.on('add', () => styleLabel(item));
+        labels.push(item);
+      } else {
+        item = L.circleMarker([lat, lon], { radius: 4, color, weight: 1, fillColor: color, fillOpacity: .9 });
+      }
+    } else {
+      item = L.geoJSON(f, {
+        style: () => ({ color, weight: 1.5, fillColor: color, fillOpacity: f.geometry.type === 'Polygon' ? .25 : 0 })
+      });
+    }
+    item.bindPopup(popupHtml(p));
+    (layerGroups[p.layer] || layerGroups[Object.keys(layerGroups)[0]]).addLayer(item);
+  });
+
+  const [w, s, e, n] = fc.cad.bounds;
+  map.fitBounds([[s, w], [n, e]], { padding: [30, 30], maxZoom: 20 });
+
+  const box = $('layers'); box.innerHTML = '';
+  fc.cad.layers.forEach(l => {
+    const id = 'lyr-' + btoa(unescape(encodeURIComponent(l.name))).replace(/=/g, '');
+    const row = document.createElement('label'); row.className = 'layer'; row.htmlFor = id;
+    row.innerHTML = `<input type="checkbox" id="${id}" checked>
+      <span class="swatch" style="background:${esc(l.color)}"></span>
+      <span class="name" title="${esc(l.name)}">${esc(l.name)}</span>
+      <span class="count">${l.count}</span>`;
+    row.querySelector('input').addEventListener('change', ev => toggle(l.name, ev.target.checked));
+    box.appendChild(row);
+  });
+  $('results').hidden = false;
+}
+
+function toggle(name, on) {
+  const g = layerGroups[name]; if (!g) return;
+  if (on) g.addTo(map); else map.removeLayer(g);
+}
+function setAll(on) {
+  document.querySelectorAll('#layers input').forEach(cb => { cb.checked = on; });
+  Object.keys(layerGroups).forEach(n => toggle(n, on));
+}
+$('allOn').onclick = () => setAll(true);
+$('allOff').onclick = () => setAll(false);
+
+$('form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const file = $('file').files[0]; if (!file) return;
+  const body = new FormData();
+  body.append('file', file);
+  body.append('epsg', $('epsg').value);
+  body.append('unit_scale', $('scale').value || '1');
+  body.append('offset_x', $('ox').value || '0');
+  body.append('offset_y', $('oy').value || '0');
+
+  $('go').disabled = true; setStatus('Converting…');
+  try {
+    const r = await fetch('/api/convert', { method: 'POST', body });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || ('Server error ' + r.status));
+    data = j; lastFileName = file.name.replace(/\.[^.]+$/, '');
+    render(j);
+    const sk = Object.values(j.cad.skipped).reduce((a, b) => a + b, 0);
+    setStatus(`${j.cad.feature_count} features on ${j.cad.layers.length} layers` + (sk ? ` (${sk} unsupported entities skipped)` : ''));
+  } catch (err) {
+    setStatus(err.message, true);
+  } finally { $('go').disabled = false; }
+});
+
+$('export').onclick = () => {
+  if (!data) return;
+  const out = { type: 'FeatureCollection', features: data.features };
+  const blob = new Blob([JSON.stringify(out)], { type: 'application/geo+json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = lastFileName + '.geojson';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+</script>
+</body>
+</html>
