@@ -630,14 +630,19 @@ def snapshot_project(project_id: str, payload: dict = Body({})):
 
 @app.post("/api/classify-layers")
 def classify_layers(payload: dict = Body(...)):
-    """Optional: ask Claude to classify CAD layer names. Requires ANTHROPIC_API_KEY."""
+    """Optional: classify CAD layer names using Gemini or Anthropic (env var key)."""
     import os
     import urllib.request
     import urllib.error
 
-    api_key = os.environ.get("ANTHROPIC_API_KEY")
-    if not api_key:
-        raise HTTPException(400, "ANTHROPIC_API_KEY is not set. This step is optional.")
+    provider = (os.environ.get("LLM_PROVIDER") or "").strip().lower()
+    gemini_key = os.environ.get("GEMINI_API_KEY")
+    anthropic_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not provider:
+        provider = "gemini" if gemini_key else ("anthropic" if anthropic_key else "")
+
+    if provider not in ("gemini", "anthropic"):
+        raise HTTPException(400, "No AI key set. Set GEMINI_API_KEY (recommended/free tier) or ANTHROPIC_API_KEY. This step is optional.")
 
     layers = payload.get("layers") or []
     if not isinstance(layers, list) or not layers:
@@ -662,46 +667,75 @@ def classify_layers(payload: dict = Body(...)):
         "Layers:\n" + json.dumps(clean, ensure_ascii=False)
     )
 
-    body = {
-        "model": os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
-        "max_tokens": 1200,
-        "messages": [{"role": "user", "content": prompt}],
-    }
-    req = urllib.request.Request(
-        "https://api.anthropic.com/v1/messages",
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "content-type": "application/json",
-            "x-api-key": api_key,
-            "anthropic-version": "2023-06-01",
-        },
-        method="POST",
-    )
+    text = ""
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            out = json.loads(resp.read().decode("utf-8"))
+        if provider == "gemini":
+            if not gemini_key:
+                raise HTTPException(400, "GEMINI_API_KEY is not set.")
+            model = os.environ.get("GEMINI_MODEL", "gemini-1.5-flash")
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}"
+            body = {
+                "contents": [{"parts": [{"text": prompt}]}],
+                "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1200},
+            }
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(body).encode("utf-8"),
+                headers={"content-type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                out = json.loads(resp.read().decode("utf-8"))
+            for cand in out.get("candidates", []):
+                content = cand.get("content") or {}
+                for part in content.get("parts", []):
+                    if "text" in part:
+                        text += part.get("text", "")
+
+        else:  # anthropic
+            if not anthropic_key:
+                raise HTTPException(400, "ANTHROPIC_API_KEY is not set.")
+            body = {
+                "model": os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
+                "max_tokens": 1200,
+                "messages": [{"role": "user", "content": prompt}],
+            }
+            req = urllib.request.Request(
+                "https://api.anthropic.com/v1/messages",
+                data=json.dumps(body).encode("utf-8"),
+                headers={
+                    "content-type": "application/json",
+                    "x-api-key": anthropic_key,
+                    "anthropic-version": "2023-06-01",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                out = json.loads(resp.read().decode("utf-8"))
+            for part in out.get("content", []):
+                if part.get("type") == "text":
+                    text += part.get("text", "")
+
+    except HTTPException:
+        raise
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", errors="ignore")[:500]
-        raise HTTPException(502, f"Claude API error: {detail}")
+        raise HTTPException(502, f"AI API error: {detail}")
     except Exception as e:
-        raise HTTPException(502, f"Claude API request failed: {e}")
+        raise HTTPException(502, f"AI API request failed: {e}")
 
-    text = ""
-    for part in out.get("content", []):
-        if part.get("type") == "text":
-            text += part.get("text", "")
     text = text.strip()
     try:
         parsed = json.loads(text)
     except Exception:
         m = re.search(r"\{[\s\S]*\}", text)
         if not m:
-            raise HTTPException(502, "Claude returned non-JSON output")
+            raise HTTPException(502, "AI returned non-JSON output")
         parsed = json.loads(m.group(0))
 
     if not isinstance(parsed, dict) or not isinstance(parsed.get("layers"), list):
-        raise HTTPException(502, "Claude returned unexpected JSON shape")
-    return {"suggestions": parsed["layers"]}
+        raise HTTPException(502, "AI returned unexpected JSON shape")
+    return {"suggestions": parsed["layers"], "provider": provider}
 
 
 @app.get("/")

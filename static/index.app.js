@@ -745,7 +745,7 @@
     if (!state.data) { if (status) status.textContent = 'Convert a drawing first.'; return; }
     const layers = (state.data.cad && state.data.cad.layers) || [];
     if (!layers.length) { if (status) status.textContent = 'No layers available.'; return; }
-    if (status) status.textContent = 'Asking Claude for suggestions...';
+    if (status) status.textContent = 'Asking AI for suggestions...';
     try {
       const r = await fetch('/api/classify-layers', {
         method:'POST', headers:{'Content-Type':'application/json'},
@@ -1344,6 +1344,7 @@ Files:
   setStatus('Ready. Upload a DXF/DWG and convert.');
   initFromUrlOrLast();
 })();
+
 
 
 
