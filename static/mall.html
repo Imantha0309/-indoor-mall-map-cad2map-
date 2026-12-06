@@ -861,11 +861,12 @@
       const half = size/2;
       let bg = '#6f7782';
       let iconColor = '#ffffff';
+      const ftype = p.facilityType || p.type;
 
-      if (p.type === 'restroom') bg = '#1E6FD9';
-      if (p.type === 'stairs') { bg = '#f2f3f5'; iconColor = '#666f7a'; }
-      if (p.type === 'elevator') bg = '#3a3f47';
-      if (p.type === 'escalator') bg = '#3a3f47';
+      if (ftype === 'restroom') bg = '#1E6FD9';
+      if (ftype === 'stairs') { bg = '#f2f3f5'; iconColor = '#666f7a'; }
+      if (ftype === 'elevator') bg = '#3a3f47';
+      if (ftype === 'escalator') bg = '#3a3f47';
 
       g.appendChild(el('rect', {
         x: -half, y: -half, width: size, height: size, rx: 12, ry: 12,
