@@ -244,6 +244,11 @@
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h5M16 6l3 3-7 7H9v-3l7-7z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Edit layout
         </button>
+        <button id="uploadBtn" class="tool-btn" type="button" title="Upload a GeoJSON floor plan file">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21V9m0 0 4 4m-4-4-4 4M5 5h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Upload
+        </button>
+        <input id="uploadInput" type="file" accept=".geojson,.json,application/geo+json,application/json" hidden>
         <button id="exportBtn" class="tool-btn" type="button" title="Export current layout as GeoJSON">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Export
@@ -1212,6 +1217,67 @@
         : 'Scroll to zoom Â· Drag to pan Â· Click a store for details';
       render();
     });
+
+    // Upload / Import
+    const uploadBtn = document.getElementById('uploadBtn');
+    const uploadInput = document.getElementById('uploadInput');
+    uploadBtn.addEventListener('click', () => uploadInput.click());
+    uploadInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const json = JSON.parse(text);
+        const data = normalizeGeoJSON(json);
+        if (!data) throw new Error('File is not a valid GeoJSON FeatureCollection.');
+        state.data = data;
+        state.selectedId = null;
+        state.routeTargetId = null;
+        closePanel();
+
+        // ensure required store props
+        for (const f of getFeatures()) {
+          if (f.properties && f.properties.kind === 'store') {
+            f.properties.hours = f.properties.hours || '10:00 AM - 10:00 PM';
+            f.properties.color = f.properties.color || '#E6DEFA';
+          }
+        }
+
+        // pick a floor that exists
+        const floorsInData = [...new Set(getFeatures().map(f => f.properties && f.properties.floor).filter(Boolean))];
+        const preferred = (data.properties && data.properties.defaultFloor) || state.floor;
+        state.floor = floorsInData.includes(preferred) ? preferred : (floorsInData.includes('L2') ? 'L2' : (floorsInData[0] || 'L2'));
+        document.querySelectorAll('.floor-btn[data-floor]').forEach(b => b.classList.toggle('active', b.dataset.floor === state.floor));
+
+        render();
+        statusText.textContent = `Loaded ${file.name} (${getFeatures().length} features)`;
+      } catch (err) {
+        console.error(err);
+        statusText.textContent = 'Upload failed: ' + (err && err.message ? err.message : 'invalid file');
+        alert('Could not load file: ' + (err && err.message ? err.message : 'invalid file'));
+      } finally {
+        uploadInput.value = '';
+      }
+    });
+
+    function normalizeGeoJSON(json) {
+      if (!json) return null;
+      // Accept a FeatureCollection directly
+      if (json.type === 'FeatureCollection' && Array.isArray(json.features)) return json;
+      // Accept a single Feature
+      if (json.type === 'Feature' && json.geometry) {
+        return { type: 'FeatureCollection', properties: {}, features: [json] };
+      }
+      // Accept an array of features
+      if (Array.isArray(json)) {
+        return { type: 'FeatureCollection', properties: {}, features: json.filter(f => f && f.type === 'Feature') };
+      }
+      // Accept {features:[...]} without type
+      if (Array.isArray(json.features)) {
+        return { type: 'FeatureCollection', properties: json.properties || {}, features: json.features };
+      }
+      return null;
+    }
 
     // Export
     document.getElementById('exportBtn').addEventListener('click', exportGeoJSON);
