@@ -590,7 +590,7 @@
       const storesOnFloor = storeFeatures(state.floor);
       if (storesOnFloor.length === 0) {
         const msg = el('g', {});
-        msg.appendChild(el('text', { x:600, y:390, 'text-anchor':'middle', 'font-size':'22', 'font-weight':'700', fill:'#8a8498', 'font-family':'Inter, system-ui, sans-serif', text:No stores mapped on  }));
+        msg.appendChild(el('text', { x:600, y:390, 'text-anchor':'middle', 'font-size':'22', 'font-weight':'700', fill:'#8a8498', 'font-family':'Inter, system-ui, sans-serif', text: `No stores mapped on ${state.floor}` }));
         msg.appendChild(el('text', { x:600, y:420, 'text-anchor':'middle', 'font-size':'13', fill:'#9a95a5', 'font-family':'Inter, system-ui, sans-serif', text:'Switch floors or add store polygons to mall-data.geojson' }));
         storesLayer.appendChild(msg);
       }
