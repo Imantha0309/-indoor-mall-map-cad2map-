@@ -18,16 +18,24 @@ app = FastAPI(title="CAD to Map")
 @app.post("/api/convert")
 async def api_convert(
     file: UploadFile = File(...),
-    epsg: int = Form(...),
+    epsg: int | None = Form(None),
     unit_scale: float = Form(1.0),
     offset_x: float = Form(0.0),
     offset_y: float = Form(0.0),
+    coordinate_mode: str = Form("epsg"),
+    rotation_deg: float = Form(0.0),
 ):
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in (".dxf", ".dwg"):
         raise HTTPException(400, "Upload a .dxf or .dwg file")
     if unit_scale <= 0:
         raise HTTPException(400, "unit_scale must be positive")
+
+    mode = (coordinate_mode or "epsg").lower()
+    if mode not in ("epsg", "indoor"):
+        raise HTTPException(400, "coordinate_mode must be 'epsg' or 'indoor'")
+    if mode == "epsg" and epsg is None:
+        raise HTTPException(400, "EPSG code is required for real-world (EPSG) mode")
 
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
@@ -37,7 +45,15 @@ async def api_convert(
         path = Path(tmp) / f"upload{suffix}"
         path.write_bytes(data)
         try:
-            return convert(path, epsg, unit_scale, offset_x, offset_y)
+            return convert(
+                path,
+                epsg=epsg,
+                unit_scale=unit_scale,
+                offset_x=offset_x,
+                offset_y=offset_y,
+                coordinate_mode=mode,
+                rotation_deg=rotation_deg,
+            )
         except ConversionError as exc:
             raise HTTPException(422, str(exc))
 

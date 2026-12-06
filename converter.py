@@ -1,7 +1,8 @@
 """CAD (DXF / DWG) -> GeoJSON converter.
 
 Geometry is read with ezdxf, curves are flattened to polylines, INSERT blocks are
-exploded, and coordinates are reprojected from the drawing CRS to WGS84.
+exploded, and coordinates are either reprojected from the drawing CRS to WGS84
+(EPSG mode) or transformed into planar indoor coordinates (indoor mode).
 """
 from __future__ import annotations
 
@@ -97,33 +98,35 @@ def _flatten(entity) -> list[list[tuple[float, float]]]:
     return [[(v.x, v.y) for v in sub.flattening(FLATTEN_DISTANCE)] for sub in p.sub_paths()]
 
 
-def _iter_entities(layout, depth: int = 0):
-    """Yield modelspace entities, exploding INSERT blocks (with transforms applied)."""
+def _iter_entities(layout, depth: int = 0, source_block: str | None = None):
+    """Yield (entity, source_block_name) from modelspace, exploding INSERT blocks."""
     for e in layout:
         if e.dxftype() == "INSERT":
             if depth >= MAX_BLOCK_DEPTH:
                 continue
+            block_name = e.dxf.get("name", None)
             try:
                 for ve in e.virtual_entities():
                     if ve.dxftype() == "INSERT":
-                        yield from _iter_nested(ve, depth + 1)
+                        yield from _iter_nested(ve, depth + 1, block_name or source_block)
                     else:
-                        yield ve
+                        yield ve, (block_name or source_block)
             except Exception:
                 continue
         else:
-            yield e
+            yield e, source_block
 
 
-def _iter_nested(insert, depth):
+def _iter_nested(insert, depth, source_block: str | None):
     if depth >= MAX_BLOCK_DEPTH:
         return
     try:
+        block_name = insert.dxf.get("name", source_block)
         for ve in insert.virtual_entities():
             if ve.dxftype() == "INSERT":
-                yield from _iter_nested(ve, depth + 1)
+                yield from _iter_nested(ve, depth + 1, block_name or source_block)
             else:
-                yield ve
+                yield ve, (block_name or source_block)
     except Exception:
         return
 
@@ -207,18 +210,49 @@ def _flatten_hatch(h):
     return rings
 
 
+def _apply_transform(x: float, y: float, unit_scale: float, offset_x: float, offset_y: float,
+                     rotation_deg: float, rot_cx: float, rot_cy: float) -> tuple[float, float]:
+    sx = x * unit_scale + offset_x
+    sy = y * unit_scale + offset_y
+    if rotation_deg:
+        a = math.radians(rotation_deg)
+        cos_a = math.cos(a)
+        sin_a = math.sin(a)
+        dx = sx - rot_cx
+        dy = sy - rot_cy
+        sx = rot_cx + dx * cos_a - dy * sin_a
+        sy = rot_cy + dx * sin_a + dy * cos_a
+    return sx, sy
+
+
 # ------------------------------------------------------------------- main entry
-def convert(path: Path, epsg: int, unit_scale: float = 1.0,
-            offset_x: float = 0.0, offset_y: float = 0.0) -> dict:
-    """Convert a DXF/DWG file to a GeoJSON FeatureCollection in WGS84.
+def convert(path: Path, epsg: int | None = None, unit_scale: float = 1.0,
+            offset_x: float = 0.0, offset_y: float = 0.0,
+            coordinate_mode: str = "epsg", rotation_deg: float = 0.0) -> dict:
+    """Convert a DXF/DWG file to a GeoJSON FeatureCollection.
+
+    coordinate_mode:
+      - "epsg": reproject drawing coords to WGS84 using epsg.
+      - "indoor": keep planar coords (no reprojection), apply scale/offset/rotation.
 
     The result has an extra top-level ``cad`` key with layer metadata and bounds.
     """
-    try:
-        src_crs = CRS.from_epsg(epsg)
-    except Exception as exc:
-        raise ConversionError(f"Unknown EPSG code {epsg}") from exc
-    transformer = Transformer.from_crs(src_crs, "EPSG:4326", always_xy=True)
+    mode = (coordinate_mode or "epsg").lower()
+    if mode not in ("epsg", "indoor"):
+        raise ConversionError("coordinate_mode must be 'epsg' or 'indoor'")
+
+    transformer = None
+    if mode == "epsg":
+        if epsg is None:
+            raise ConversionError("EPSG code is required for real-world (EPSG) mode.")
+        try:
+            src_crs = CRS.from_epsg(int(epsg))
+        except Exception as exc:
+            raise ConversionError(f"Unknown EPSG code {epsg}") from exc
+        transformer = Transformer.from_crs(src_crs, "EPSG:4326", always_xy=True)
+    else:
+        # indoor mode: epsg ignored
+        epsg = None
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
@@ -234,6 +268,22 @@ def convert(path: Path, epsg: int, unit_scale: float = 1.0,
             raise ConversionError(f"Could not read DXF: {exc}") from exc
 
     layer_rgb = _layer_colors(doc)
+
+    # For indoor rotation, rotate around transformed-plan center. Compute rough center first.
+    rot_cx = 0.0
+    rot_cy = 0.0
+    if mode == "indoor" and rotation_deg:
+        try:
+            ext = doc.header.get("$EXTMIN"), doc.header.get("$EXTMAX")
+            extmin, extmax = ext
+            if extmin and extmax:
+                cx = (float(extmin[0]) + float(extmax[0])) / 2.0
+                cy = (float(extmin[1]) + float(extmax[1])) / 2.0
+                rot_cx = cx * unit_scale + offset_x
+                rot_cy = cy * unit_scale + offset_y
+        except Exception:
+            rot_cx = rot_cy = 0.0
+
     features = []
     layers: dict[str, dict] = {}
     skipped: dict[str, int] = {}
@@ -241,9 +291,14 @@ def convert(path: Path, epsg: int, unit_scale: float = 1.0,
     maxx = maxy = -math.inf
 
     def project(x, y):
-        return transformer.transform(x * unit_scale + offset_x, y * unit_scale + offset_y)
+        if mode == "indoor":
+            return _apply_transform(x, y, unit_scale, offset_x, offset_y, rotation_deg, rot_cx, rot_cy)
+        # epsg mode
+        sx = x * unit_scale + offset_x
+        sy = y * unit_scale + offset_y
+        return transformer.transform(sx, sy)
 
-    for e in _iter_entities(doc.modelspace()):
+    for e, source_block in _iter_entities(doc.modelspace()):
         try:
             geoms = _entity_to_geoms(e)
         except Exception:
@@ -260,12 +315,17 @@ def convert(path: Path, epsg: int, unit_scale: float = 1.0,
         for gtype, coords, extra in geoms:
             try:
                 if gtype == "Point":
-                    lon, lat = project(*coords)
+                    px, py = project(*coords)
                     if extra.get("height"):
-                        _, lat2 = project(coords[0], coords[1] + extra["height"])
-                        extra = {**extra, "height_m": abs(lat2 - lat) * 111320.0}
-                    gcoords = [lon, lat]
-                    pts = [(lon, lat)]
+                        # approximate label height in output units
+                        if mode == "indoor":
+                            _, py2 = project(coords[0], coords[1] + extra["height"])
+                            extra = {**extra, "height_out": abs(py2 - py)}
+                        else:
+                            _, lat2 = project(coords[0], coords[1] + extra["height"])
+                            extra = {**extra, "height_m": abs(lat2 - py) * 111320.0}
+                    gcoords = [px, py]
+                    pts = [(px, py)]
                 elif gtype == "LineString":
                     gcoords = [list(project(x, y)) for x, y in coords]
                     pts = gcoords
@@ -280,11 +340,13 @@ def convert(path: Path, epsg: int, unit_scale: float = 1.0,
                 skipped[e.dxftype()] = skipped.get(e.dxftype(), 0) + 1
                 continue
 
-            for lon, lat in pts:
-                minx, maxx = min(minx, lon), max(maxx, lon)
-                miny, maxy = min(miny, lat), max(maxy, lat)
+            for px, py in pts:
+                minx, maxx = min(minx, px), max(maxx, px)
+                miny, maxy = min(miny, py), max(maxy, py)
 
             props = {"layer": layer, "type": e.dxftype(), "color": color}
+            if source_block:
+                props["source_block"] = str(source_block)
             props.update(extra)
             features.append({
                 "type": "Feature",
@@ -297,10 +359,11 @@ def convert(path: Path, epsg: int, unit_scale: float = 1.0,
         raise ConversionError("No supported geometry found in the drawing.")
 
     bounds = [minx, miny, maxx, maxy]
-    if not (-180 <= minx <= 180 and -90 <= miny <= 90 and -180 <= maxx <= 180 and -90 <= maxy <= 90):
-        raise ConversionError(
-            "Result falls outside valid lon/lat range. Check the EPSG code and unit scale."
-        )
+    if mode == "epsg":
+        if not (-180 <= minx <= 180 and -90 <= miny <= 90 and -180 <= maxx <= 180 and -90 <= maxy <= 90):
+            raise ConversionError(
+                "Result falls outside valid lon/lat range. Check the EPSG code and unit scale."
+            )
 
     return {
         "type": "FeatureCollection",
@@ -311,5 +374,7 @@ def convert(path: Path, epsg: int, unit_scale: float = 1.0,
             "feature_count": len(features),
             "skipped": skipped,
             "source_epsg": epsg,
+            "coordinate_mode": mode,
+            "rotation_deg": rotation_deg,
         },
     }

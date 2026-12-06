@@ -1,0 +1,1002 @@
+﻿(() => {
+  'use strict';
+
+  const $ = id => document.getElementById(id);
+  const mapEl = $('map');
+
+  const state = {
+    mode: 'indoor', // 'indoor' | 'epsg'
+    map: null,
+    base: null,
+    street: null,
+    satellite: null,
+    data: null,
+    fileName: 'drawing',
+    layerGroups: {},     // layerName -> L.LayerGroup
+    layerMeta: {},       // layerName -> {visible, tag}
+    featureItems: [],    // {id, feature, layer, leafletLayer}
+    selectedFeatureId: null,
+    nextId: 1,
+    floorName: 'L1',
+    labels: [],
+    scalePickPoints: [],
+    drawingMode: null,   // 'storePolygon' | 'facilityPoint' | null
+    drawPoints: [],
+    tempDrawLayer: null,
+    stagedFloors: loadStagedFloors(), // [{floor, features:[...], sourceFile}]
+  };
+
+  function loadStagedFloors() {
+    try { return JSON.parse(localStorage.getItem('cad2map_staged_floors') || '[]'); } catch { return []; }
+  }
+  function saveStagedFloors() {
+    localStorage.setItem('cad2map_staged_floors', JSON.stringify(state.stagedFloors));
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function setStatus(msg, isErr) {
+    const el = $('status'); el.textContent = msg || ''; el.className = 'status' + (isErr ? ' err' : '');
+  }
+  function uid(prefix='f') { return prefix + '_' + (state.nextId++); }
+
+  // -------------------- MAP --------------------
+  function destroyMap() {
+    if (state.map) { state.map.remove(); state.map = null; }
+    state.layerGroups = {}; state.labels = []; state.featureItems = []; state.selectedFeatureId = null;
+  }
+
+  function initMap() {
+    destroyMap();
+    if (state.mode === 'epsg') {
+      state.map = L.map(mapEl, { zoomControl: true }).setView([7.8731, 80.7718], 7);
+      state.street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 22, attribution: '&copy; OpenStreetMap contributors'
+      });
+      state.satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 22, attribution: 'Tiles &copy; Esri'
+      });
+      state.street.addTo(state.map);
+      L.control.layers({ 'Street': state.street, 'Satellite': state.satellite }, null, { position: 'topright' }).addTo(state.map);
+    } else {
+      state.map = L.map(mapEl, { zoomControl: true, crs: L.CRS.Simple, minZoom: -5, maxZoom: 10 });
+      state.base = L.rectangle([[-100000,-100000],[100000,100000]], {color:'#000', weight:0, fillColor:'#f7f4ec', fillOpacity:1, interactive:false}).addTo(state.map);
+      // faint grid
+      state.gridLayer = L.layerGroup().addTo(state.map);
+      state.map.setView([0, 0], 0);
+    }
+    state.map.on('zoomend', () => state.labels.forEach(styleLabel));
+    state.map.on('click', onMapClick);
+    bindMapDblClick();
+  }
+
+  function toLatLng(x, y) {
+    // indoor planar coords: use [y,x] for CRS.Simple; for EPSG coords are already [lat,lng] via geojson
+    if (state.mode === 'indoor') return [y, x];
+    return [y, x]; // geojson coords passed as [lon,lat] -> leaflet uses [lat,lon]
+  }
+  function latLngToXY(latlng) {
+    if (state.mode === 'indoor') return { x: latlng.lng, y: latlng.lat };
+    return { x: latlng.lng, y: latlng.lat };
+  }
+
+  function clearTempDraw() {
+    state.drawPoints = [];
+    if (state.tempDrawLayer) { state.map.removeLayer(state.tempDrawLayer); state.tempDrawLayer = null; }
+  }
+
+  function onMapClick(e) {
+    if (state.drawingMode === 'storePolygon') {
+      state.drawPoints.push([e.latlng.lng, e.latlng.lat]); // store as x,y
+      drawTempPolygon();
+      $('toolHint').textContent = `Drawing store polygon: ${state.drawPoints.length} points. Double-click to finish, Esc to cancel.`;
+      return;
+    }
+    if (state.drawingMode === 'facilityPoint') {
+      const x = e.latlng.lng, y = e.latlng.lat;
+      addManualFacility(x, y);
+      return;
+    }
+    if (state.scalePickPoints.length >= 0 && state.scalePickActive) {
+      handleScalePick(e);
+      return;
+    }
+    // click on empty map deselects
+    // (feature click stops propagation)
+  }
+
+  function drawTempPolygon() {
+    if (state.tempDrawLayer) { state.map.removeLayer(state.tempDrawLayer); state.tempDrawLayer = null; }
+    if (state.drawPoints.length === 0) return;
+    const latlngs = state.drawPoints.map(p => toLatLng(p[0], p[1]));
+    state.tempDrawLayer = L.polyline(latlngs, { color:'#2F80ED', weight:2, dashArray:'6 4' }).addTo(state.map);
+  }
+
+  // -------------------- RENDERING --------------------
+  function styleLabel(m) {
+    const el = m.getElement(); if (!el) return;
+    const span = el.firstChild; if (!span) return;
+    if (state.mode === 'indoor') {
+      // fixed-ish size in indoor mode
+      const z = state.map.getZoom();
+      const px = (m._hm || 2) * Math.pow(2, z) * 0.8;
+      if (px < 6) { span.style.display = 'none'; return; }
+      span.style.display = ''; span.textContent = m._txt; span.style.fontSize = Math.min(px, 60) + 'px';
+      return;
+    }
+    const lat = m.getLatLng().lat;
+    const mpp = 156543.03392 * Math.cos(lat * Math.PI / 180) / Math.pow(2, state.map.getZoom());
+    const px = (m._hm || 2) / mpp;
+    if (px < 6) { span.style.display = 'none'; return; }
+    span.style.display = ''; span.textContent = m._txt; span.style.fontSize = Math.min(px, 60) + 'px';
+  }
+
+  function popupHtml(p, fid) {
+    const rows = [['Layer', p.layer], ['Type', p.type], ['Kind', p._kind || 'ignore']];
+    if (p.name) rows.push(['Name', p.name]);
+    if (p.unitCode) rows.push(['Unit', p.unitCode]);
+    if (p.text) rows.push(['Text', p.text]);
+    if (p.source_block) rows.push(['Block', p.source_block]);
+    if (p.closed) rows.push(['Closed', 'yes']);
+    return '<table>' + rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join('') + '</table>' +
+      `<div style="margin-top:6px"><button onclick="window.__cadSelectFeature && window.__cadSelectFeature('${esc(fid)}')" style="font-size:12px;padding:4px 8px">Edit/tag</button></div>`;
+  }
+
+  function geomToLatLngs(geometry) {
+    if (geometry.type === 'Point') {
+      const [x,y] = geometry.coordinates; return toLatLng(x,y);
+    }
+    if (geometry.type === 'LineString') {
+      return geometry.coordinates.map(([x,y]) => toLatLng(x,y));
+    }
+    if (geometry.type === 'Polygon') {
+      return geometry.coordinates.map(ring => ring.map(([x,y]) => toLatLng(x,y)));
+    }
+    return null;
+  }
+
+  function featureStyle(f) {
+    const p = f.properties || {};
+    const kind = p._kind || 'ignore';
+    const base = p.color || '#3388ff';
+    let color = base, weight = 1.5, fillOpacity = 0.15, dashArray = null;
+    if (kind === 'store') { color = '#4B3FA8'; fillOpacity = 0.35; weight = 2; }
+    else if (kind === 'walkway') { color = '#d6a85a'; fillOpacity = 0.12; weight = 1.5; }
+    else if (kind === 'facility') { color = '#1E6FD9'; fillOpacity = 0.35; weight = 2; }
+    else if (kind === 'ignore') { color = base; fillOpacity = f.geometry.type === 'Polygon' ? 0.08 : 0; weight = 1.2; dashArray = f.geometry.type === 'LineString' ? null : null; }
+    if (state.selectedFeatureId && p._fid === state.selectedFeatureId) { color = '#2F80ED'; weight = 3; fillOpacity = Math.max(fillOpacity, 0.25); }
+    return { color, weight, fillColor: color, fillOpacity: f.geometry.type === 'Polygon' ? fillOpacity : 0, dashArray };
+  }
+
+  function pointStyle(f) {
+    const p = f.properties || {};
+    const kind = p._kind || 'ignore';
+    let color = p.color || '#3388ff';
+    if (kind === 'facility') color = '#1E6FD9';
+    if (kind === 'store') color = '#4B3FA8';
+    if (p._fid === state.selectedFeatureId) color = '#2F80ED';
+    return { radius: 5, color, weight: 1.5, fillColor: color, fillOpacity: 0.9 };
+  }
+
+  function render(fc) {
+    // clear
+    Object.values(state.layerGroups).forEach(g => state.map.removeLayer(g));
+    state.layerGroups = {}; state.labels = []; state.featureItems = [];
+    if (state.gridLayer) { state.gridLayer.clearLayers(); }
+
+    fc.cad.layers.forEach(l => {
+      state.layerGroups[l.name] = L.layerGroup().addTo(state.map);
+      if (!state.layerMeta[l.name]) state.layerMeta[l.name] = { visible: true, tag: 'ignore' };
+      state.layerMeta[l.name].visible = true;
+    });
+
+    for (const f of fc.features) {
+      const p = f.properties || {};
+      if (!p._fid) p._fid = uid('cad');
+      if (!p._kind) p._kind = 'ignore';
+      if (!p._floor) p._floor = state.floorName;
+
+      const layer = p.layer || '0';
+      let item;
+      if (f.geometry.type === 'Point') {
+        const [x,y] = f.geometry.coordinates;
+        if (p.text) {
+          item = L.marker(toLatLng(x,y), { icon: L.divIcon({ className: 'cad-text', html: '<span></span>', iconSize: [0,0] }) });
+          item._hm = p.height_m || p.height_out || p.height || 2;
+          item._txt = p.text;
+          item.on('add', () => styleLabel(item));
+          state.labels.push(item);
+        } else {
+          item = L.circleMarker(toLatLng(x,y), pointStyle(f));
+        }
+      } else {
+        item = L.geoJSON(f, { style: () => featureStyle(f) });
+      }
+
+      item.on('click', (ev) => { L.DomEvent.stopPropagation(ev); selectFeature(p._fid); });
+      item.bindPopup(() => popupHtml(p, p._fid));
+
+      const group = state.layerGroups[layer] || state.layerGroups[Object.keys(state.layerGroups)[0]];
+      if (group) group.addLayer(item);
+      state.featureItems.push({ id: p._fid, feature: f, layer, leafletLayer: item });
+    }
+
+    fitToDataBounds();
+    buildLayerList(fc);
+    $('results').hidden = false;
+    refreshFeaturePanel();
+  }
+
+  function fitToDataBounds() {
+    if (!state.data || !state.data.cad || !state.data.cad.bounds) return;
+    const [minx, miny, maxx, maxy] = state.data.cad.bounds;
+    if (!isFinite(minx) || !isFinite(miny) || !isFinite(maxx) || !isFinite(maxy)) return;
+    if (state.mode === 'indoor') {
+      const b = L.latLngBounds(toLatLng(minx,miny), toLatLng(maxx,maxy));
+      state.map.fitBounds(b.pad(0.08));
+    } else {
+      const b = L.latLngBounds([miny, minx], [maxy, maxx]); // lat,lng
+      state.map.fitBounds(b.pad(0.08));
+    }
+  }
+
+  function refreshStyles() {
+    for (const it of state.featureItems) {
+      const f = it.feature;
+      if (f.geometry.type === 'Point' && !f.properties.text) {
+        if (it.leafletLayer.setStyle) it.leafletLayer.setStyle(pointStyle(f));
+      } else if (it.leafletLayer.setStyle) {
+        it.leafletLayer.setStyle(featureStyle(f));
+      } else if (it.leafletLayer.eachLayer) {
+        it.leafletLayer.eachLayer(l => l.setStyle && l.setStyle(featureStyle(f)));
+      }
+      // refresh popup content
+      if (it.leafletLayer.bindPopup) {
+        it.leafletLayer.bindPopup(() => popupHtml(f.properties, f.properties._fid));
+      }
+    }
+  }
+
+
+  // -------------------- LAYERS / TAGGING --------------------
+  function buildLayerList(fc) {
+    const box = $('layers');
+    box.innerHTML = '';
+    fc.cad.layers.forEach(l => {
+      const meta = state.layerMeta[l.name] || (state.layerMeta[l.name] = { visible: true, tag: 'ignore' });
+      const row = document.createElement('div');
+      row.className = 'layer';
+      row.innerHTML = `
+        <input type="checkbox" ${meta.visible ? 'checked' : ''} data-layer-vis="${esc(l.name)}">
+        <span class="swatch" style="background:${esc(l.color)}"></span>
+        <span class="name" title="${esc(l.name)}">${esc(l.name)}</span>
+        <span class="count">${l.count}</span>
+        <select data-layer-tag="${esc(l.name)}">
+          <option value="ignore">Ignore</option>
+          <option value="store">Store</option>
+          <option value="walkway">Walkway</option>
+          <option value="facility">Facility</option>
+        </select>`;
+      const vis = row.querySelector('[data-layer-vis]');
+      vis.addEventListener('change', ev => toggleLayer(l.name, ev.target.checked));
+      const sel = row.querySelector('[data-layer-tag]');
+      sel.value = meta.tag || 'ignore';
+      sel.addEventListener('change', ev => { meta.tag = ev.target.value; applyLayerTag(l.name, ev.target.value); });
+      box.appendChild(row);
+    });
+  }
+
+  function toggleLayer(name, on) {
+    const g = state.layerGroups[name]; if (!g) return;
+    const meta = state.layerMeta[name] || (state.layerMeta[name] = {visible:true, tag:'ignore'});
+    meta.visible = on;
+    if (on) g.addTo(state.map); else state.map.removeLayer(g);
+  }
+
+  function setAllLayers(on) {
+    document.querySelectorAll('#layers input[type=checkbox]').forEach(cb => { cb.checked = on; });
+    Object.keys(state.layerGroups).forEach(n => toggleLayer(n, on));
+  }
+
+  function applyLayerTag(layerName, kind) {
+    for (const it of state.featureItems) {
+      if (it.layer !== layerName) continue;
+      const p = it.feature.properties;
+      p._kind = kind;
+      p._floor = p._floor || state.floorName;
+      if (kind === 'store') {
+        p.category = p.category || guessCategoryFromLayer(layerName);
+        p.iconType = p.iconType || guessIconFromCategory(p.category);
+        p.name = p.name || '';
+        p.unitCode = p.unitCode || '';
+      }
+      if (kind === 'facility') {
+        p._facilityType = p._facilityType || guessFacilityType(p);
+        p.label = p.label || facilityLabel(p._facilityType);
+      }
+    }
+    refreshStyles();
+    refreshFeaturePanel();
+    setStatus(`Tagged layer "${layerName}" as ${kind}.`);
+  }
+
+  function guessCategoryFromLayer(name) {
+    const n = (name || '').toLowerCase();
+    if (n.includes('food') || n.includes('rest') || n.includes('cafe')) return 'Food';
+    if (n.includes('tech')) return 'Tech';
+    if (n.includes('beauty')) return 'Beauty';
+    if (n.includes('kid')) return 'Kids';
+    if (n.includes('service')) return 'Services';
+    return 'Fashion';
+  }
+  function guessIconFromCategory(cat) {
+    const m = { Fashion:'fashion', Tech:'tech', Beauty:'beauty', Food:'food', Kids:'kids', Lifestyle:'lifestyle', Services:'services', Other:'lifestyle' };
+    return m[cat] || 'lifestyle';
+  }
+  function guessFacilityType(p) {
+    const s = `${p.source_block || ''} ${p.layer || ''} ${p.text || ''}`.toLowerCase();
+    if (s.includes('wc') || s.includes('toilet') || s.includes('restroom') || s.includes('wash')) return 'restroom';
+    if (s.includes('stair')) return 'stairs';
+    if (s.includes('lift') || s.includes('elev')) return 'elevator';
+    if (s.includes('esc')) return 'escalator';
+    return 'restroom';
+  }
+  function facilityLabel(type) {
+    return ({restroom:'Restroom', stairs:'Stairs', elevator:'Elevator', escalator:'Escalator', info:'Info', entrance:'Entrance'})[type] || 'Facility';
+  }
+
+  function autoDetectStores() {
+    let count = 0;
+    for (const it of state.featureItems) {
+      const f = it.feature; const p = f.properties;
+      const isClosed = !!p.closed || (f.geometry.type === 'Polygon');
+      const isArea = f.geometry.type === 'Polygon' || (f.geometry.type === 'LineString' && isClosed);
+      if (!isArea) continue;
+      // Only auto-tag if currently ignored and layer is tagged as store, or if user explicitly ran detect
+      if (p._kind === 'ignore') {
+        p._kind = 'store';
+        p._floor = p._floor || state.floorName;
+        p.category = p.category || guessCategoryFromLayer(p.layer);
+        p.iconType = p.iconType || guessIconFromCategory(p.category);
+        p.name = p.name || '';
+        p.unitCode = p.unitCode || '';
+        count++;
+      }
+    }
+    refreshStyles();
+    refreshFeaturePanel();
+    setStatus(`Auto-detected ${count} closed shape(s) as stores. Review and fill names/unit codes.`);
+  }
+
+  // -------------------- SELECTION / EDIT --------------------
+  function selectFeature(fid) {
+    state.selectedFeatureId = fid;
+    const item = state.featureItems.find(i => i.id === fid);
+    if (item && item.leafletLayer && item.leafletLayer.openPopup) {
+      try { item.leafletLayer.openPopup(); } catch {}
+    }
+    refreshStyles();
+    refreshFeaturePanel();
+  }
+  window.__cadSelectFeature = selectFeature;
+
+  function refreshFeaturePanel() {
+    const item = state.featureItems.find(i => i.id === state.selectedFeatureId);
+    const empty = $('featureEmpty');
+    const fields = $('featureFields');
+    if (!item) { empty.style.display='block'; fields.style.display='none'; return; }
+    const p = item.feature.properties;
+    empty.style.display='none'; fields.style.display='grid';
+    $('fKind').value = p._kind || 'ignore';
+    $('fFloor').value = p._floor || state.floorName;
+    $('fName').value = p.name || '';
+    $('fUnit').value = p.unitCode || '';
+    $('fCategory').value = p.category || 'Fashion';
+    $('fIcon').value = p.iconType || guessIconFromCategory(p.category || 'Fashion');
+    $('fFacilityType').value = p._facilityType || guessFacilityType(p);
+    $('fLabel').value = p.label || facilityLabel($('fFacilityType').value);
+    $('storeFields').style.display = (p._kind === 'store') ? 'block' : 'none';
+    $('facilityFields').style.display = (p._kind === 'facility') ? 'block' : 'none';
+    $('fMeta').textContent = `Layer: ${p.layer || ''} | Type: ${p.type || item.feature.geometry.type}${p.source_block ? ' | Block: '+p.source_block : ''}`;
+  }
+
+  function updateSelectedFromPanel() {
+    const item = state.featureItems.find(i => i.id === state.selectedFeatureId);
+    if (!item) return;
+    const p = item.feature.properties;
+    p._kind = $('fKind').value;
+    p._floor = $('fFloor').value.trim() || state.floorName;
+    if (p._kind === 'store') {
+      p.name = $('fName').value;
+      p.unitCode = $('fUnit').value;
+      p.category = $('fCategory').value;
+      p.iconType = $('fIcon').value;
+    }
+    if (p._kind === 'facility') {
+      p._facilityType = $('fFacilityType').value;
+      p.label = $('fLabel').value || facilityLabel(p._facilityType);
+      p.facilityType = p._facilityType;
+    }
+    $('storeFields').style.display = (p._kind === 'store') ? 'block' : 'none';
+    $('facilityFields').style.display = (p._kind === 'facility') ? 'block' : 'none';
+    refreshStyles();
+  }
+
+  ['fKind','fFloor','fName','fUnit','fCategory','fIcon','fFacilityType','fLabel'].forEach(id => {
+    $(id).addEventListener('input', updateSelectedFromPanel);
+    $(id).addEventListener('change', updateSelectedFromPanel);
+  });
+
+
+  // -------------------- MANUAL TOOLS --------------------
+  function setDrawingMode(mode) {
+    state.drawingMode = mode;
+    clearTempDraw();
+    $('drawPolyBtn').classList.toggle('active', mode === 'storePolygon');
+    $('placeFacilityBtn').classList.toggle('active', mode === 'facilityPoint');
+    if (mode === 'storePolygon') $('toolHint').textContent = 'Click to add polygon points. Double-click to finish. Press Esc to cancel.';
+    else if (mode === 'facilityPoint') $('toolHint').textContent = 'Click on the map to place a facility point.';
+    else $('toolHint').textContent = 'Manual tools add shapes when CAD geometry is missing.';
+  }
+
+  function addManualFacility(x, y) {
+    const floor = $('floorName').value.trim() || state.floorName;
+    const feature = {
+      type: 'Feature',
+      properties: {
+        _fid: uid('cad'), _kind: 'facility', _floor: floor,
+        layer: '_MANUAL', type: 'POINT', color: '#1E6FD9',
+        _facilityType: 'restroom', label: 'Restroom', facilityType: 'restroom'
+      },
+      geometry: { type: 'Point', coordinates: [x, y] }
+    };
+    if (!state.data) state.data = { type:'FeatureCollection', features:[], cad:{layers:[], bounds:[x,y,x,y], feature_count:0, skipped:{}, coordinate_mode: state.mode } };
+    if (!state.layerGroups['_MANUAL']) {
+      state.layerGroups['_MANUAL'] = L.layerGroup().addTo(state.map);
+      state.layerMeta['_MANUAL'] = { visible:true, tag:'facility' };
+      if (!state.data.cad.layers.find(l => l.name === '_MANUAL')) state.data.cad.layers.push({name:'_MANUAL', color:'#1E6FD9', count:0});
+      buildLayerList(state.data);
+    }
+    state.data.features.push(feature);
+    const item = L.circleMarker(toLatLng(x,y), pointStyle(feature));
+    item.on('click', (ev) => { L.DomEvent.stopPropagation(ev); selectFeature(feature.properties._fid); });
+    item.bindPopup(() => popupHtml(feature.properties, feature.properties._fid));
+    state.layerGroups['_MANUAL'].addLayer(item);
+    state.featureItems.push({ id: feature.properties._fid, feature, layer: '_MANUAL', leafletLayer: item });
+    selectFeature(feature.properties._fid);
+    setStatus('Facility point placed. Edit its type/label in the panel.');
+  }
+
+  function finishPolygon() {
+    if (state.drawingMode !== 'storePolygon' || state.drawPoints.length < 3) {
+      setStatus('Need at least 3 points for a polygon.', true); return;
+    }
+    const floor = $('floorName').value.trim() || state.floorName;
+    const ring = state.drawPoints.map(p => [p[0], p[1]]);
+    ring.push([ring[0][0], ring[0][1]]);
+    const feature = {
+      type: 'Feature',
+      properties: {
+        _fid: uid('cad'), _kind: 'store', _floor: floor,
+        layer: '_MANUAL', type: 'LWPOLYLINE', color: '#4B3FA8', closed: true,
+        name: '', unitCode: '', category: 'Fashion', iconType: 'fashion'
+      },
+      geometry: { type: 'Polygon', coordinates: [ring] }
+    };
+    if (!state.data) state.data = { type:'FeatureCollection', features:[], cad:{layers:[], bounds:[0,0,0,0], feature_count:0, skipped:{}, coordinate_mode: state.mode } };
+    if (!state.layerGroups['_MANUAL']) {
+      state.layerGroups['_MANUAL'] = L.layerGroup().addTo(state.map);
+      state.layerMeta['_MANUAL'] = { visible:true, tag:'store' };
+      if (!state.data.cad.layers.find(l => l.name === '_MANUAL')) state.data.cad.layers.push({name:'_MANUAL', color:'#4B3FA8', count:0});
+      buildLayerList(state.data);
+    }
+    state.data.features.push(feature);
+    const item = L.geoJSON(feature, { style: () => featureStyle(feature) });
+    item.on('click', (ev) => { L.DomEvent.stopPropagation(ev); selectFeature(feature.properties._fid); });
+    item.bindPopup(() => popupHtml(feature.properties, feature.properties._fid));
+    item.eachLayer && item.eachLayer(l => { l.on('click', (ev)=>{ L.DomEvent.stopPropagation(ev); selectFeature(feature.properties._fid); }); });
+    state.layerGroups['_MANUAL'].addLayer(item);
+    state.featureItems.push({ id: feature.properties._fid, feature, layer: '_MANUAL', leafletLayer: item });
+    clearTempDraw();
+    setDrawingMode(null);
+    selectFeature(feature.properties._fid);
+    setStatus('Store polygon added. Fill in name/unit/category in the panel.');
+  }
+
+  // -------------------- SCALE FROM 2 POINTS --------------------
+  state.scalePickActive = false;
+  function startScalePick() {
+    state.scalePickActive = true;
+    state.scalePickPoints = [];
+    $('scale2ptHint').textContent = 'Click first point on the drawing.';
+    setStatus('Scale tool: click point 1.');
+  }
+  function handleScalePick(e) {
+    const x = e.latlng.lng, y = e.latlng.lat; // x,y in planar
+    state.scalePickPoints.push({x,y});
+    if (state.scalePickPoints.length === 1) {
+      $('scale2ptHint').textContent = 'Click second point on the drawing.';
+      setStatus('Scale tool: click point 2.');
+    } else if (state.scalePickPoints.length === 2) {
+      const a = state.scalePickPoints[0], b = state.scalePickPoints[1];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      state.scalePickActive = false;
+      state.scalePickPoints = [];
+      if (dist < 0.000001) { setStatus('Points are too close.', true); return; }
+      const real = prompt('Enter real-world distance between the two points (in output units, e.g. meters):', '10');
+      if (real === null) { $('scale2ptHint').textContent = 'Scale tool cancelled.'; return; }
+      const realNum = parseFloat(real);
+      if (!isFinite(realNum) || realNum <= 0) { setStatus('Invalid distance.', true); return; }
+      // current scale is applied in conversion; we need to adjust scale factor relative to current
+      const currentScale = parseFloat($('scale').value) || 1;
+      // dist is in output coords (already scaled). So base drawing distance = dist / currentScale
+      const newScale = currentScale * (realNum / dist);
+      $('scale').value = String(Number(newScale.toPrecision(8)));
+      $('scale2ptHint').textContent = `Scale set to ${$('scale').value} (distance ${realNum}). Re-convert to apply.`;
+      setStatus('Scale updated. Click "Convert and show" to apply.');
+    }
+  }
+
+
+  // -------------------- BRIDGE / BUILD DIRECTORY --------------------
+  function normalizeDirectoryCoords(features) {
+    // Fit all coordinates into a 1200x800 mall viewer space with padding
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    function visit(coords) {
+      if (!Array.isArray(coords)) return;
+      if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+        const x=coords[0], y=coords[1];
+        if (!isFinite(x)||!isFinite(y)) return;
+        minX=Math.min(minX,x); minY=Math.min(minY,y); maxX=Math.max(maxX,x); maxY=Math.max(maxY,y);
+        return;
+      }
+      coords.forEach(visit);
+    }
+    features.forEach(f => visit(f.geometry && f.geometry.coordinates));
+    if (!isFinite(minX) || !isFinite(minY) || !isFinite(maxX) || !isFinite(maxY)) return features;
+    const w = Math.max(1, maxX-minX);
+    const h = Math.max(1, maxY-minY);
+    const pad = 90;
+    const targetW = 1200 - pad*2;
+    const targetH = 800 - pad*2;
+    const s = Math.min(targetW / w, targetH / h);
+    const ox = pad + (targetW - w*s)/2;
+    const oy = pad + (targetH - h*s)/2;
+    // Flip Y if coords look like math coords (Y up) to SVG (Y down) by detecting: we keep as-is.
+    // But CAD coords often have Y up; mall viewer expects Y down. We'll flip.
+    function mapCoord(coords) {
+      if (!Array.isArray(coords)) return coords;
+      if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+        const x = ox + (coords[0]-minX)*s;
+        const y = oy + (maxY-coords[1])*s; // flip Y for SVG
+        return [Math.round(x*100)/100, Math.round(y*100)/100];
+      }
+      return coords.map(mapCoord);
+    }
+    return features.map(f => ({...f, geometry: { ...f.geometry, coordinates: mapCoord(f.geometry.coordinates) }}));
+  }
+
+  function buildDirectoryGeoJSON() {
+    const floors = getAllFloorsForBuild();
+    const features = [];
+    let storeSeq = 1;
+
+    for (const floorEntry of floors) {
+      const floorName = floorEntry.floor;
+      for (const src of floorEntry.features) {
+        const p = src.properties || {};
+        const kind = p._kind || 'ignore';
+        if (kind === 'ignore' || kind === 'walkway') continue; // skip for now (walkway could be added later)
+
+        if (kind === 'store') {
+          const poly = toPolygonGeometry(src.geometry);
+          if (!poly) continue;
+          const id = (p.unitCode && String(p.unitCode).trim()) ? slugify(p.unitCode) : `${floorName.toLowerCase()}-store-${storeSeq}`;
+          const unitCode = (p.unitCode && String(p.unitCode).trim()) || `${floorName}-${String(storeSeq).padStart(2,'0')}`;
+          const name = (p.name && String(p.name).trim()) || `Store ${storeSeq}`;
+          const category = p.category || 'Other';
+          const iconType = p.iconType || guessIconFromCategory(category);
+          features.push({
+            type: 'Feature',
+            geometry: poly,
+            properties: {
+              kind: 'store',
+              id,
+              name,
+              unitCode,
+              category,
+              floor: floorName,
+              iconType,
+              color: '#E6DEFA',
+              entrance: p.entrance || guessEntrance(poly),
+              hours: p.hours || '10:00 AM - 10:00 PM',
+              sourceLayer: p.layer || ''
+            }
+          });
+          storeSeq++;
+        } else if (kind === 'facility') {
+          const pt = toPointGeometry(src.geometry);
+          if (!pt) continue;
+          const ftype = p._facilityType || p.facilityType || guessFacilityType(p);
+          features.push({
+            type: 'Feature',
+            geometry: pt,
+            properties: {
+              kind: 'facility',
+              type: ftype,
+              floor: floorName,
+              label: p.label || facilityLabel(ftype),
+              sourceLayer: p.layer || ''
+            }
+          });
+        }
+      }
+    }
+
+    // ensure a "You are here" point exists on default floor
+    const defaultFloor = floors.length ? floors[0].floor : ($('floorName').value.trim() || 'L1');
+    const hasYouAreHere = features.some(f => f.properties.kind === 'poi' && f.properties.type === 'you-are-here' && f.properties.floor === defaultFloor);
+    if (!hasYouAreHere) {
+      // place near center of default floor stores
+      const storePts = [];
+      for (const f of features) {
+        if (f.properties.floor !== defaultFloor) continue;
+        if (f.geometry.type === 'Polygon') storePts.push(...f.geometry.coordinates[0]);
+        if (f.geometry.type === 'Point') storePts.push(f.geometry.coordinates);
+      }
+      let cx = 600, cy = 560;
+      if (storePts.length) {
+        cx = storePts.reduce((s,p)=>s+p[0],0)/storePts.length;
+        cy = storePts.reduce((s,p)=>s+p[1],0)/storePts.length;
+      }
+      features.push({ type:'Feature', geometry:{type:'Point', coordinates:[cx,cy]}, properties:{kind:'poi', type:'you-are-here', floor:defaultFloor, label:'You are here'} });
+    }
+
+    const normalized = normalizeDirectoryCoords(features);
+    return {
+      type: 'FeatureCollection',
+      properties: { title: 'Mall Directory', defaultFloor, source: 'cad2map' },
+      features: normalized
+    };
+  }
+
+  function getAllFloorsForBuild() {
+    // staged floors + current floor (if it has data and not already staged as same floor name with same source?)
+    const floors = [...state.stagedFloors.map(f => ({ floor: f.floor, features: f.features }))];
+    const currentFloor = $('floorName').value.trim() || state.floorName || 'L1';
+    const currentFeatures = (state.data && state.data.features) ? state.data.features : [];
+    if (currentFeatures.length) {
+      // replace staged floor with same name, or append
+      const idx = floors.findIndex(f => f.floor.toLowerCase() === currentFloor.toLowerCase());
+      const entry = { floor: currentFloor, features: currentFeatures };
+      if (idx >= 0) floors[idx] = entry; else floors.push(entry);
+    }
+    // sort by floor name
+    floors.sort((a,b) => a.floor.localeCompare(b.floor, undefined, {numeric:true}));
+    return floors;
+  }
+
+  function toPolygonGeometry(geom) {
+    if (!geom) return null;
+    if (geom.type === 'Polygon') return geom;
+    if (geom.type === 'LineString') {
+      const coords = geom.coordinates.slice();
+      if (coords.length < 3) return null;
+      const first = coords[0], last = coords[coords.length-1];
+      if (first[0] !== last[0] || first[1] !== last[1]) coords.push([first[0], first[1]]);
+      if (coords.length < 4) return null;
+      return { type:'Polygon', coordinates:[coords] };
+    }
+    return null;
+  }
+  function toPointGeometry(geom) {
+    if (!geom) return null;
+    if (geom.type === 'Point') return geom;
+    // centroid of line/polygon
+    let pts = [];
+    if (geom.type === 'LineString') pts = geom.coordinates;
+    if (geom.type === 'Polygon') pts = geom.coordinates[0] || [];
+    if (!pts.length) return null;
+    const cx = pts.reduce((s,p)=>s+p[0],0)/pts.length;
+    const cy = pts.reduce((s,p)=>s+p[1],0)/pts.length;
+    return { type:'Point', coordinates:[cx,cy] };
+  }
+  function guessEntrance(poly) {
+    // default to bottom edge of bbox
+    return { edge:'bottom', t:0.5 };
+  }
+  function slugify(s) {
+    return String(s).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || ('id-' + Math.random().toString(36).slice(2,8));
+  }
+
+  function validateDirectory(dir) {
+    const stores = dir.features.filter(f => f.properties.kind === 'store');
+    const unnamed = stores.filter(s => !s.properties.name || !s.properties.name.trim() || /^Store \d+$/.test(s.properties.name));
+    return { stores: stores.length, unnamed: unnamed.length, facilities: dir.features.filter(f=>f.properties.kind==='facility').length };
+  }
+
+  async function buildDirectoryAndOpen() {
+    if (!state.data && state.stagedFloors.length === 0) { setStatus('Convert a drawing first.', true); return; }
+    if (state.mode === 'epsg') {
+      const ok = confirm('This plan is in real-world (EPSG) coordinates. The mall directory viewer works best with indoor planar coordinates. Continue anyway?');
+      if (!ok) return;
+    }
+    const dir = buildDirectoryGeoJSON();
+    const stats = validateDirectory(dir);
+    if (stats.stores === 0) { setStatus('No stores tagged. Tag layers/shapes as Store first (or use Auto-detect stores).', true); return; }
+    let msg = `Built directory: ${stats.stores} stores, ${stats.facilities} facilities.`;
+    if (stats.unnamed > 0) msg += ` ${stats.unnamed} store(s) still need names.`;
+    localStorage.setItem('cad2map_directory_geojson', JSON.stringify(dir));
+    localStorage.setItem('cad2map_directory_meta', JSON.stringify({ builtAt: new Date().toISOString(), stats }));
+    setStatus(msg + ' Opening directory...');
+    window.location.href = '/static/mall.html?source=built';
+  }
+
+
+  // -------------------- MULTI-FLOOR STAGING --------------------
+  function addCurrentFloorToStaging() {
+    if (!state.data || !state.data.features || state.data.features.length === 0) {
+      setStatus('No converted floor to add.', true); return;
+    }
+    const floor = $('floorName').value.trim() || state.floorName || 'L1';
+    state.floorName = floor;
+    // tag all features with floor if missing
+    state.data.features.forEach(f => { f.properties._floor = f.properties._floor || floor; });
+    const entry = {
+      floor,
+      sourceFile: state.fileName,
+      features: JSON.parse(JSON.stringify(state.data.features)),
+      layerMeta: JSON.parse(JSON.stringify(state.layerMeta))
+    };
+    const idx = state.stagedFloors.findIndex(f => f.floor.toLowerCase() === floor.toLowerCase());
+    if (idx >= 0) state.stagedFloors[idx] = entry; else state.stagedFloors.push(entry);
+    state.stagedFloors.sort((a,b)=>a.floor.localeCompare(b.floor, undefined, {numeric:true}));
+    saveStagedFloors();
+    renderFloorList();
+    setStatus(`Floor ${floor} staged (${entry.features.length} features). You can upload another floor.`);
+  }
+
+  function renderFloorList() {
+    const box = $('floorList');
+    box.innerHTML = '';
+    if (!state.stagedFloors.length) {
+      box.innerHTML = '<div class="muted">No floors staged yet.</div>';
+      return;
+    }
+    state.stagedFloors.forEach((f, i) => {
+      const taggedStores = f.features.filter(ft => (ft.properties._kind === 'store')).length;
+      const taggedFacilities = f.features.filter(ft => (ft.properties._kind === 'facility')).length;
+      const div = document.createElement('div');
+      div.className = 'floor-item';
+      div.innerHTML = `<div><strong>${esc(f.floor)}</strong> <span class="muted">(${f.features.length} features, ${taggedStores} stores, ${taggedFacilities} facilities)</span></div>
+        <button class="danger-link" data-remove-floor="${i}">Remove</button>`;
+      div.querySelector('[data-remove-floor]').addEventListener('click', () => {
+        state.stagedFloors.splice(i,1); saveStagedFloors(); renderFloorList(); setStatus('Floor removed.');
+      });
+      box.appendChild(div);
+    });
+  }
+
+  function clearFloors() {
+    state.stagedFloors = [];
+    saveStagedFloors();
+    renderFloorList();
+    setStatus('Staged floors cleared.');
+  }
+
+  // -------------------- EXPORTS --------------------
+  function downloadBlob(blob, filename) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  function exportCadGeoJSON() {
+    if (!state.data) return;
+    // export original features without internal props
+    const out = { type:'FeatureCollection', features: state.data.features.map(f => {
+      const p = { ...f.properties };
+      // keep internal tags? better keep them so user can re-import; also harmless
+      return { type:'Feature', properties:p, geometry:f.geometry };
+    }) };
+    const blob = new Blob([JSON.stringify(out)], { type: 'application/geo+json' });
+    downloadBlob(blob, state.fileName + '.geojson');
+  }
+
+  function exportDirectoryGeoJSON() {
+    if (!state.data && state.stagedFloors.length === 0) { setStatus('Nothing to export.', true); return; }
+    const dir = buildDirectoryGeoJSON();
+    const stats = validateDirectory(dir);
+    if (stats.stores === 0) { setStatus('No stores tagged yet. Tag stores first.', true); return; }
+    const blob = new Blob([JSON.stringify(dir, null, 2)], { type: 'application/geo+json' });
+    downloadBlob(blob, 'mall-directory.geojson');
+    setStatus(`Exported directory GeoJSON (${stats.stores} stores, ${stats.facilities} facilities).`);
+  }
+
+  async function exportSiteFolder() {
+    if (!state.data && state.stagedFloors.length === 0) { setStatus('Nothing to export.', true); return; }
+    const dir = buildDirectoryGeoJSON();
+    const stats = validateDirectory(dir);
+    if (stats.stores === 0) { setStatus('No stores tagged yet. Tag stores first.', true); return; }
+
+    setStatus('Building site folder...');
+    try {
+      // Fetch the viewer HTML so the exported folder uses the real viewer
+      let viewerHtml = '';
+      try {
+        const r = await fetch('/static/mall.html', { cache: 'no-store' });
+        if (r.ok) viewerHtml = await r.text();
+      } catch {}
+      if (!viewerHtml) {
+        // fallback: minimal redirect note
+        viewerHtml = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mall Directory</title></head><body><p>Open this folder with the mall.html viewer and mall-data.geojson.</p></body></html>';
+      }
+
+      // Make the viewer load local mall-data.geojson by default (it already does). Also embed data as fallback.
+      // Inject the built data as SAMPLE_DATA fallback replacement if possible.
+      const dataJson = JSON.stringify(dir);
+      const injected = viewerHtml.replace(
+        /const SAMPLE_DATA = [\s\S]*?;\n\n\s*\/\/ -------------------- STATE --------------------/,
+        `const SAMPLE_DATA = ${dataJson};\n\n    // -------------------- STATE --------------------`
+      );
+      const finalHtml = injected !== viewerHtml ? injected : viewerHtml;
+
+      const zip = new JSZip();
+      zip.file('index.html', finalHtml);
+      zip.file('mall-data.geojson', JSON.stringify(dir, null, 2));
+      zip.file('README.txt',
+`Mall Directory Export
+
+How to use:
+1. Unzip this folder.
+2. Open index.html with a local web server (recommended), or double-click index.html.
+   - For best results: python -m http.server 8000  (then open http://localhost:8000/)
+3. The map loads mall-data.geojson from this folder.
+
+Files:
+- index.html: interactive mall directory viewer
+- mall-data.geojson: your floor plan data
+`);
+
+      const blob = await zip.generateAsync({ type: 'blob' });
+      downloadBlob(blob, 'mall-directory-site.zip');
+      setStatus(`Site folder exported (${stats.stores} stores, ${stats.facilities} facilities).`);
+    } catch (err) {
+      console.error(err);
+      setStatus('Folder export failed: ' + (err && err.message ? err.message : err), true);
+    }
+  }
+
+
+  // -------------------- UI WIRING --------------------
+  function setMode(mode) {
+    state.mode = mode;
+    $('modeIndoor').classList.toggle('active', mode === 'indoor');
+    $('modeEpsg').classList.toggle('active', mode === 'epsg');
+    $('epsgBlock').style.display = mode === 'epsg' ? 'block' : 'none';
+    $('modeHint').textContent = mode === 'epsg'
+      ? 'Real-world mode: reprojects coordinates using EPSG and shows an OSM/Satellite basemap.'
+      : 'Default for schematic mall plans. No basemap, no EPSG required.';
+    // re-init map to switch CRS
+    const oldData = state.data;
+    initMap();
+    if (oldData) render(oldData);
+  }
+
+  $('modeIndoor').addEventListener('click', () => setMode('indoor'));
+  $('modeEpsg').addEventListener('click', () => setMode('epsg'));
+
+  // CRS lookup
+  let crsTimer;
+  $('epsg').addEventListener('input', () => {
+    clearTimeout(crsTimer);
+    const v = $('epsg').value.trim(); const hint = $('crsHint');
+    if (!v) { hint.textContent = ''; hint.className = 'hint'; return; }
+    crsTimer = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/crs/' + encodeURIComponent(v));
+        if (!r.ok) throw new Error();
+        const j = await r.json();
+        hint.textContent = j.name + (j.unit ? ' (' + j.unit + ')' : '');
+        hint.className = 'hint ok';
+      } catch { hint.textContent = 'Unknown EPSG code'; hint.className = 'hint err'; }
+    }, 300);
+  });
+
+  // Form submit
+  $('form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const file = $('file').files[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append('file', file);
+    body.append('coordinate_mode', state.mode);
+    body.append('unit_scale', $('scale').value || '1');
+    body.append('offset_x', $('ox').value || '0');
+    body.append('offset_y', $('oy').value || '0');
+    body.append('rotation_deg', $('rotation').value || '0');
+    if (state.mode === 'epsg') body.append('epsg', $('epsg').value);
+
+    state.floorName = $('floorName').value.trim() || 'L1';
+
+    $('go').disabled = true; setStatus('Convertingâ€¦');
+    try {
+      const r = await fetch('/api/convert', { method: 'POST', body });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || ('Server error ' + r.status));
+      state.data = j;
+      state.fileName = file.name.replace(/\.[^.]+$/, '');
+      // tag defaults
+      (j.features || []).forEach(f => { f.properties._kind = f.properties._kind || 'ignore'; f.properties._floor = state.floorName; });
+      render(j);
+      const sk = Object.values(j.cad.skipped || {}).reduce((a,b)=>a+b,0);
+      setStatus(`${j.cad.feature_count} features on ${j.cad.layers.length} layers (${j.cad.coordinate_mode} mode)${sk ? ` (${sk} unsupported entities skipped)` : ''}.`);
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally { $('go').disabled = false; }
+  });
+
+  // Layer actions
+  $('allOn').onclick = () => setAllLayers(true);
+  $('allOff').onclick = () => setAllLayers(false);
+  $('detectStores').onclick = autoDetectStores;
+
+  // Buttons
+  $('fitBtn').addEventListener('click', fitToDataBounds);
+  $('resetPlacementBtn').addEventListener('click', () => {
+    $('scale').value = '1'; $('ox').value = '0'; $('oy').value = '0'; $('rotation').value = '0';
+    setStatus('Placement reset. Re-convert to apply.');
+  });
+  $('scale2ptBtn').addEventListener('click', startScalePick);
+
+  $('drawPolyBtn').addEventListener('click', () => setDrawingMode(state.drawingMode === 'storePolygon' ? null : 'storePolygon'));
+  $('placeFacilityBtn').addEventListener('click', () => setDrawingMode(state.drawingMode === 'facilityPoint' ? null : 'facilityPoint'));
+
+  $('addFloorBtn').addEventListener('click', addCurrentFloorToStaging);
+  $('clearFloorsBtn').addEventListener('click', clearFloors);
+  $('buildBtn').addEventListener('click', buildDirectoryAndOpen);
+  $('exportDirGeoBtn').addEventListener('click', exportDirectoryGeoJSON);
+  $('exportFolderBtn').addEventListener('click', exportSiteFolder);
+  $('export').addEventListener('click', exportCadGeoJSON);
+
+  // Double click to finish polygon (Leaflet dblclick)
+  function bindMapDblClick() {
+    if (!state.map) return;
+    state.map.on('dblclick', (e) => {
+      if (state.drawingMode === 'storePolygon') {
+        L.DomEvent.stopPropagation(e);
+        L.DomEvent.preventDefault(e);
+        // remove duplicate point added by click
+        if (state.drawPoints.length > 1) {
+          const last = state.drawPoints[state.drawPoints.length-1];
+          const prev = state.drawPoints[state.drawPoints.length-2];
+          if (Math.abs(last[0]-prev[0]) < 0.0001 && Math.abs(last[1]-prev[1]) < 0.0001) state.drawPoints.pop();
+        }
+        finishPolygon();
+      }
+    });
+  }
+
+  // Escape cancels tools
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (state.drawingMode) { setDrawingMode(null); clearTempDraw(); setStatus('Tool cancelled.'); }
+      if (state.scalePickActive) { state.scalePickActive = false; state.scalePickPoints = []; $('scale2ptHint').textContent = 'Scale tool cancelled.'; }
+    }
+  });
+
+  // Keep floorName in sync
+  $('floorName').addEventListener('input', () => { state.floorName = $('floorName').value.trim() || 'L1'; $('fFloor').value = state.floorName; });
+
+  // -------------------- INIT --------------------
+  initMap();
+  renderFloorList();
+  setMode('indoor');
+  setStatus('Ready. Upload a DXF/DWG and convert.');
+})();
+
+
+

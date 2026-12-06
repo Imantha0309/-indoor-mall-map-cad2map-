@@ -1308,21 +1308,59 @@
 
 
     // -------------------- LOAD / INIT --------------------
+    function getFloorsFromData() {
+      const set = new Set(['L1','L2','L3']);
+      for (const f of getFeatures()) { if (f.properties && f.properties.floor) set.add(String(f.properties.floor)); }
+      return Array.from(set).sort((a,b)=>a.localeCompare(b, undefined, {numeric:true}));
+    }
+
+    function rebuildFloorSwitcher() {
+      const wrap = document.querySelector('.floor-switcher');
+      if (!wrap) return;
+      const fs = getFloorsFromData();
+      wrap.innerHTML = '';
+      fs.forEach(floor => {
+        const btn = document.createElement('button');
+        btn.className = 'floor-btn' + (floor === state.floor ? ' active' : '');
+        btn.dataset.floor = floor;
+        btn.textContent = floor;
+        btn.addEventListener('click', () => setFloor(floor));
+        wrap.appendChild(btn);
+      });
+    }
+
     async function loadData() {
-      // Primary: load from the GeoJSON file (same folder). Fallback: embedded SAMPLE_DATA.
+      // Priority 1: built directory passed from CAD-to-Map via localStorage
       try {
-        const res = await fetch('./mall-data.geojson', { cache: 'no-store' });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const json = await res.json();
-        if (!json || json.type !== 'FeatureCollection' || !Array.isArray(json.features)) {
-          throw new Error('Invalid GeoJSON');
+        const params = new URLSearchParams(location.search);
+        if (params.get('source') === 'built') {
+          const raw = localStorage.getItem('cad2map_directory_geojson');
+          if (raw) {
+            const json = JSON.parse(raw);
+            if (json && json.type === 'FeatureCollection' && Array.isArray(json.features)) {
+              state.data = json;
+              statusText.textContent = 'Loaded built directory from CAD-to-Map';
+            }
+          }
         }
-        state.data = json;
-        statusText.textContent = 'Loaded mall-data.geojson';
-      } catch (err) {
-        console.warn('Could not load mall-data.geojson, using embedded sample data.', err);
-        state.data = JSON.parse(JSON.stringify(SAMPLE_DATA));
-        statusText.textContent = 'Loaded embedded sample data';
+      } catch (err) { console.warn('Built data load failed', err); }
+
+      // Priority 2: load from mall-data.geojson file
+      if (!state.data) {
+        try {
+          const res = await fetch('./mall-data.geojson', { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const json = await res.json();
+          if (!json || json.type !== 'FeatureCollection' || !Array.isArray(json.features)) {
+            throw new Error('Invalid GeoJSON');
+          }
+          state.data = json;
+          statusText.textContent = 'Loaded mall-data.geojson';
+        } catch (err) {
+          console.warn('Could not load mall-data.geojson, using embedded sample data.', err);
+          state.data = JSON.parse(JSON.stringify(SAMPLE_DATA));
+          statusText.textContent = 'Loaded embedded sample data';
+        }
       }
 
       // ensure all store features have required props
@@ -1334,8 +1372,9 @@
       }
 
       const defaultFloor = (state.data && state.data.properties && state.data.properties.defaultFloor) || 'L2';
-      state.floor = floors.includes(defaultFloor) ? defaultFloor : 'L2';
-      document.querySelectorAll('.floor-btn[data-floor]').forEach(b => b.classList.toggle('active', b.dataset.floor === state.floor));
+      const fs = getFloorsFromData();
+      state.floor = fs.includes(defaultFloor) ? defaultFloor : (fs[0] || 'L2');
+      rebuildFloorSwitcher();
       render();
     }
 
