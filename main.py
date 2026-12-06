@@ -24,6 +24,17 @@ PROJECTS_DIR.mkdir(exist_ok=True)
 app = FastAPI(title="CAD to Map")
 
 
+# -------------------- detection config --------------------
+# Configurable keyword lists (edit these, not the detection logic).
+STORE_LAYER_KEYWORDS = ["STORE", "SHOP", "UNIT", "TENANT", "LEASE"]
+FACILITY_KEYWORDS = {
+    "restroom": ["WC", "TOILET", "RESTROOM", "WASHROOM", "BATHROOM"],
+    "stairs": ["STAIR", "STAIRS", "STEP"],
+    "elevator": ["LIFT", "ELEVATOR", "ELEV"],
+    "escalator": ["ESCALATOR", "ESC"],
+}
+MIN_STORE_AREA_RATIO = 0.002  # fallback: closed shapes above this ratio of max area
+
 # -------------------- helpers --------------------
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -200,27 +211,30 @@ def _normalize_features_to_mall(features: list[dict]) -> list[dict]:
     return out
 
 
-def _auto_tag_features(features: list[dict], floor: str) -> list[dict]:
-    # mark features with _kind/_floor and defaults
-    store_layer_re = re.compile(r"(store|shop|unit|tenant|retail)", re.I)
-    facility_re = re.compile(r"(wc|toilet|restroom|wash|stair|lift|elev|esc)", re.I)
+def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list[str] | None = None) -> list[dict]:
+    # mark features with kind/_kind/_floor and defaults
+    store_keywords = [k.upper() for k in STORE_LAYER_KEYWORDS]
 
-    # first pass: determine if there are store-like layers
+    # determine store layers: explicit choice wins, else keyword match
     store_layers = set()
-    for f in features:
-        p=f.get('properties') or {}
-        layer = str(p.get('layer',''))
-        if store_layer_re.search(layer):
-            store_layers.add(layer)
+    if store_layer_names:
+        store_layers = {str(n) for n in store_layer_names}
+    else:
+        for f in features:
+            p=f.get('properties') or {}
+            layer = str(p.get('layer',''))
+            upper = layer.upper()
+            if any(k in upper for k in store_keywords):
+                store_layers.add(layer)
 
-    # compute area threshold for fallback (median-ish / 1% of max)
+    # compute area threshold for fallback (relative to max)
     areas = []
     for f in features:
         g=f.get('geometry') or {}
         poly = _to_polygon_geometry(g)
         if poly: areas.append(_poly_area(poly.get('coordinates')))
     max_area = max(areas) if areas else 0
-    min_area = max_area * 0.002 if max_area else 0
+    min_area = max_area * MIN_STORE_AREA_RATIO if max_area else 0
 
     out=[]
     for f in features:
@@ -231,13 +245,16 @@ def _auto_tag_features(features: list[dict], floor: str) -> list[dict]:
         is_closed = bool(p.get('closed')) or g.get('type') == 'Polygon'
         area = _poly_area(poly.get('coordinates')) if poly else 0
         layer = str(p.get('layer',''))
-        text_block = f"{p.get('source_block','')} {layer} {p.get('text','')}"
+        text_block = f"{p.get('source_block','')} {layer} {p.get('text','')}".upper()
         kind = 'ignore'
-        if facility_re.search(text_block) and (g.get('type') == 'Point' or is_closed or p.get('source_block')):
-            kind = 'facility'
-            p['_facilityType'] = p.get('_facilityType') or _guess_facility_type(p)
-            p['label'] = p.get('label') or _facility_label(p['_facilityType'])
-        elif poly and is_closed:
+        facility_type = None
+        for ftype, keywords in FACILITY_KEYWORDS.items():
+            if any(k.upper() in text_block for k in keywords):
+                if g.get('type') == 'Point' or is_closed or p.get('source_block') or g.get('type') == 'LineString':
+                    facility_type = ftype
+                    kind = 'facility'
+                    break
+        if kind != 'facility' and poly and is_closed:
             if store_layers:
                 if layer in store_layers:
                     kind = 'store'
@@ -249,7 +266,16 @@ def _auto_tag_features(features: list[dict], floor: str) -> list[dict]:
             p['iconType'] = p.get('iconType') or _guess_icon(p['category'])
             p['name'] = p.get('name') or ''
             p['unitCode'] = p.get('unitCode') or ''
-        p['_kind'] = p.get('_kind') or kind
+            p['kind'] = 'store'
+        elif kind == 'facility':
+            p['_facilityType'] = p.get('_facilityType') or facility_type or _guess_facility_type(p)
+            p['facilityType'] = p['_facilityType']
+            p['label'] = p.get('label') or _facility_label(p['_facilityType'])
+            p['kind'] = 'facility'
+        else:
+            # don't force kind on non-detected features
+            p.pop('kind', None)
+        p['_kind'] = kind
         out.append({**f, 'properties': p})
     return out
 
@@ -353,7 +379,7 @@ async def api_convert(
         path = Path(tmp) / f"upload{suffix}"
         path.write_bytes(data)
         try:
-            return convert(
+            result = convert(
                 path,
                 epsg=epsg,
                 unit_scale=unit_scale,
@@ -362,6 +388,13 @@ async def api_convert(
                 coordinate_mode=mode,
                 rotation_deg=rotation_deg,
             )
+            # detect stores/facilities for UI feedback
+            result['features'] = _auto_tag_features(result.get('features') or [], 'L1')
+            stores_found = sum(1 for f in result.get('features',[]) if (f.get('properties') or {}).get('_kind') == 'store')
+            facilities_found = sum(1 for f in result.get('features',[]) if (f.get('properties') or {}).get('_kind') == 'facility')
+            result.setdefault('cad', {})['stores_found'] = stores_found
+            result['cad']['facilities_found'] = facilities_found
+            return result
         except ConversionError as exc:
             raise HTTPException(422, str(exc))
 
@@ -516,6 +549,8 @@ def update_project(project_id: str, payload: dict = Body(...)):
         manifest["stagedFloors"] = payload["stagedFloors"]
     if "lastView" in payload and payload["lastView"] in ("directory","review"):
         manifest["lastView"] = payload["lastView"]
+    if "storeLayerNames" in payload and isinstance(payload["storeLayerNames"], list):
+        manifest["storeLayerNames"] = [str(x) for x in payload["storeLayerNames"]]
 
     pdir = _project_dir(project_id)
     if "converted" in payload and isinstance(payload["converted"], dict):
@@ -542,6 +577,11 @@ def build_project_directory(project_id: str, payload: dict = Body({})):
     floor = (payload.get("floor") or manifest.get("floor") or "L1")
     floor = str(floor).strip() or "L1"
     staged = payload.get("stagedFloors") if isinstance(payload.get("stagedFloors"), list) else (manifest.get("stagedFloors") or [])
+    store_layer_names = payload.get("storeLayerNames") if isinstance(payload.get("storeLayerNames"), list) else manifest.get("storeLayerNames")
+    if store_layer_names:
+        manifest["storeLayerNames"] = [str(x) for x in store_layer_names]
+        converted['features'] = _auto_tag_features(converted.get('features') or [], floor, store_layer_names=[str(x) for x in store_layer_names])
+        _write_json(pdir / "converted.geojson", converted)
     directory = _build_directory_from_converted(converted, floor, staged=staged)
     _write_json(pdir / "directory.geojson", directory)
     manifest["floor"] = floor

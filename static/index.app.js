@@ -28,6 +28,7 @@
     projectName: '',
     saveTimer: null,
     lastSavedAt: null,
+    projectStoreLayers: [],
   };
 
   function loadStagedFloors() {
@@ -154,6 +155,7 @@
       $('rotation').value = pl.rotationDeg ?? 0;
       if (pl.epsg) $('epsg').value = pl.epsg;
       state.stagedFloors = manifest.stagedFloors || [];
+      state.projectStoreLayers = manifest.storeLayerNames || [];
       saveStagedFloors();
       renderFloorList();
       setMode(state.mode);
@@ -161,8 +163,11 @@
       state.fileName = (manifest.sourceFile || 'drawing').replace(/\.[^.]+$/, '');
       (state.data.features || []).forEach(f => { f.properties._kind = f.properties._kind || 'ignore'; f.properties._floor = f.properties._floor || state.floorName; });
       render(state.data);
+      const storesFound = (state.data.features || []).filter(f => (f.properties||{})._kind === 'store').length;
+      if (storesFound === 0) showStoreLayerPicker();
+      else { const picker = document.getElementById('storePicker'); if (picker) picker.style.display = 'none'; }
       setProjectStatus(`Loaded project: ${manifest.name || projectId}`);
-      setStatus(`Project loaded (${manifest.name || projectId}).`);
+      setStatus(storesFound > 0 ? `Project loaded (${storesFound} stores found).` : `Project loaded (0 stores found). Select store layer(s).`);
       const params = new URLSearchParams(location.search);
       if (params.get('review') !== '1' && manifest.lastView === 'directory') {
         // stay in review if explicitly asked; otherwise user came here intentionally
@@ -443,6 +448,7 @@
       if (it.layer !== layerName) continue;
       const p = it.feature.properties;
       p._kind = kind;
+      if (kind === 'store' || kind === 'facility') p.kind = kind; else delete p.kind;
       p._floor = p._floor || state.floorName;
       if (kind === 'store') {
         p.category = p.category || guessCategoryFromLayer(layerName);
@@ -452,6 +458,7 @@
       }
       if (kind === 'facility') {
         p._facilityType = p._facilityType || guessFacilityType(p);
+        p.facilityType = p._facilityType;
         p.label = p.label || facilityLabel(p._facilityType);
       }
     }
@@ -547,6 +554,7 @@
     if (!item) return;
     const p = item.feature.properties;
     p._kind = $('fKind').value;
+    if (p._kind === 'store' || p._kind === 'facility') p.kind = p._kind; else delete p.kind;
     p._floor = $('fFloor').value.trim() || state.floorName;
     if (p._kind === 'store') {
       p.name = $('fName').value;
@@ -680,6 +688,81 @@
     }
   }
 
+
+  // -------------------- STORE LAYER PICKER (no-stores fallback) --------------------
+  function showStoreLayerPicker() {
+    const box = document.getElementById('storePicker');
+    const list = document.getElementById('storePickerList');
+    if (!box || !list || !state.data) return;
+    const layers = (state.data.cad && state.data.cad.layers) || [];
+    const counts = {};
+    (state.data.features || []).forEach(f => { const l=(f.properties&&f.properties.layer)||'0'; counts[l]=(counts[l]||0)+1; });
+    const closedCounts = {};
+    (state.data.features || []).forEach(f => {
+      const p=f.properties||{}; const g=f.geometry||{}; const isClosed=!!p.closed || g.type==='Polygon';
+      if (!isClosed) return;
+      const l=p.layer||'0'; closedCounts[l]=(closedCounts[l]||0)+1;
+    });
+    const saved = (state.projectStoreLayers || []);
+    list.innerHTML = layers.map(l => {
+      const checked = saved.includes(l.name) ? 'checked' : '';
+      const cc = closedCounts[l.name] || 0;
+      return `<label style="display:flex;gap:8px;align-items:center;padding:4px 0;font-size:13px">
+        <input type="checkbox" data-pick-store-layer="${esc(l.name)}" ${checked}>
+        <span class="swatch" style="background:${esc(l.color)}"></span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.name)}</span>
+        <span class="muted">${l.count} entities${cc ? `, ${cc} closed` : ''}</span>
+      </label>`;
+    }).join('') || '<div class="muted">No layers found.</div>';
+    box.style.display = 'block';
+
+    // preview: highlight selected layers on map by toggling visibility/style
+    list.querySelectorAll('[data-pick-store-layer]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        const selected = getPickedStoreLayers();
+        highlightPickedLayers(selected);
+      });
+    });
+  }
+  function getPickedStoreLayers() {
+    return Array.from(document.querySelectorAll('[data-pick-store-layer]:checked')).map(el => el.getAttribute('data-pick-store-layer'));
+  }
+  function highlightPickedLayers(names) {
+    const set = new Set(names);
+    for (const it of state.featureItems) {
+      const p = it.feature.properties;
+      if (set.has(it.layer)) {
+        p._kind = 'store';
+      } else if (p._kind === 'store' && !set.has(it.layer)) {
+        // only reset if it was preview-tagged
+        p._kind = 'ignore';
+      }
+    }
+    refreshStyles();
+  }
+  async function rebuildFromPickedLayers() {
+    const names = getPickedStoreLayers();
+    if (!names.length) { setStatus('Select at least one layer.', true); return; }
+    // tag selected layers as stores
+    names.forEach(name => {
+      const meta = state.layerMeta[name] || (state.layerMeta[name] = {visible:true, tag:'store'});
+      meta.tag = 'store';
+      applyLayerTag(name, 'store');
+      const cb = document.querySelector(`[data-layer-tag="${CSS.escape(name)}"]`);
+      if (cb) cb.value = 'store';
+    });
+    state.projectStoreLayers = names;
+    // remember choice in project
+    if (state.projectId) {
+      try {
+        await fetch(`/api/projects/${encodeURIComponent(state.projectId)}`, {
+          method:'PUT', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({ storeLayerNames: names, converted: state.data, lastView: 'review', name: getProjectName() })
+        });
+      } catch (err) { console.warn('Could not save layer choice', err); }
+    }
+    await buildDirectoryAndOpen();
+  }
 
   // -------------------- BRIDGE / BUILD DIRECTORY --------------------
   function normalizeDirectoryCoords(features) {
@@ -1115,14 +1198,15 @@ Files:
       setProjectStatus(`Project saved (${state.projectName})`);
 
       if (stores > 0) {
-        setStatus(`Detected ${stores} store(s). Opening mall directory...${sk ? ` (${sk} entities skipped)` : ''}`);
+        setStatus(`${stores} stores found. Opening mall directory...${sk ? ` (${sk} entities skipped)` : ''}`);
         // default: land on styled mall directory
         window.location.href = `/static/mall.html?project=${encodeURIComponent(state.projectId)}`;
         return;
       }
 
       // fallback: no stores detected
-      setStatus(`No stores auto-detected. Pick a store layer (tag as Store) or use "Auto-detect stores", then click Build directory.${sk ? ` (${sk} entities skipped)` : ''}`, false);
+      showStoreLayerPicker();
+      setStatus(`0 stores found. Select the store layer(s) below, then click "Build directory".${sk ? ` (${sk} entities skipped)` : ''}`, false);
     } catch (err) {
       setStatus(err.message, true);
     } finally { $('go').disabled = false; }
@@ -1147,6 +1231,8 @@ Files:
   $('addFloorBtn').addEventListener('click', addCurrentFloorToStaging);
   $('clearFloorsBtn').addEventListener('click', clearFloors);
   $('buildBtn').addEventListener('click', buildDirectoryAndOpen);
+  const rebuildFromLayersBtn = document.getElementById('rebuildFromLayersBtn');
+  if (rebuildFromLayersBtn) rebuildFromLayersBtn.addEventListener('click', rebuildFromPickedLayers);
   $('exportDirGeoBtn').addEventListener('click', exportDirectoryGeoJSON);
   $('exportFolderBtn').addEventListener('click', exportSiteFolder);
   $('export').addEventListener('click', exportCadGeoJSON);

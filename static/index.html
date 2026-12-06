@@ -150,6 +150,14 @@
     <div id="status" class="status" role="status" aria-live="polite"></div>
 
     <div id="results" hidden>
+      <div id="storePicker" class="panel-box" style="display:none;margin-top:12px;border-color:#f0d9a8;background:#fffaf0">
+        <div style="font-weight:700;margin-bottom:4px">Select store layer</div>
+        <div class="muted" style="margin-bottom:8px">No stores were auto-detected. Choose one or more layers that contain store units, then rebuild.</div>
+        <div id="storePickerList"></div>
+        <div class="inline-actions" style="margin-top:10px">
+          <button type="button" id="rebuildFromLayersBtn" class="small">Rebuild directory from selected layers</button>
+        </div>
+      </div>
       <h2>Layers</h2>
       <div class="layer-actions">
         <button type="button" id="allOn">All on</button>

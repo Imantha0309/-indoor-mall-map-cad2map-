@@ -250,7 +250,7 @@
       </div>
 
       <div class="toolbar-actions">
-        <a id="editSourceLink" class="tool-btn" href="/static/index.html" title="Back to CAD review/tagging" style="text-decoration:none;display:none">
+        <a id="editSourceLink" class="tool-btn" href="/static/index.html" title="Review raw CAD layers" style="text-decoration:none;display:none">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           Edit source
         </a>
@@ -804,12 +804,12 @@
 
       g.appendChild(el('rect', {
         x: -half, y: -half, width: size, height: size, rx: 12, ry: 12,
-        fill: bg, stroke: p.type === 'stairs' ? '#d5d9e0' : 'none', 'stroke-width': p.type === 'stairs' ? '1' : '0',
+        fill: bg, stroke: ftype === 'stairs' ? '#d5d9e0' : 'none', 'stroke-width': ftype === 'stairs' ? '1' : '0',
         filter: 'url(#softShadow)'
       }));
 
       const icon = el('g', { stroke: iconColor, fill: 'none', 'stroke-width':'1.6', 'stroke-linecap':'round', 'stroke-linejoin':'round' });
-      if (p.type === 'restroom') {
+      if (ftype === 'restroom') {
         // woman
         icon.appendChild(el('circle', { cx:-8, cy:-8, r:2.2, fill:iconColor, stroke:'none' }));
         icon.appendChild(el('path', { d:'M -8 -5 l -4 6 h 3 l -1 6 M -8 -5 l 4 6 h -3 l 1 6', stroke:iconColor }));
@@ -818,14 +818,14 @@
         // man
         icon.appendChild(el('circle', { cx:8, cy:-8, r:2.2, fill:iconColor, stroke:'none' }));
         icon.appendChild(el('path', { d:'M 8 -5 v 6 m -4 -2 l 4 -2 l 4 2 M 6 1 l 1 8 M 10 1 l -1 8', stroke:iconColor }));
-      } else if (p.type === 'stairs') {
+      } else if (ftype === 'stairs') {
         icon.appendChild(el('path', { d:'M -12 10 h 6 v -5 h 5 v -5 h 5 v -5 h 6', stroke:iconColor }));
         icon.appendChild(el('path', { d:'M 10 -8 l 3 0 l 0 3', stroke:iconColor }));
-      } else if (p.type === 'elevator') {
+      } else if (ftype === 'elevator') {
         icon.appendChild(el('rect', { x:-10, y:-10, width:20, height:20, rx:2, stroke:iconColor }));
         icon.appendChild(el('line', { x1:0, y1:-10, x2:0, y2:10, stroke:iconColor }));
         icon.appendChild(el('path', { d:'M -5 -3 l 2 -2 l 2 2 M 5 3 l -2 2 l -2 -2', stroke:iconColor }));
-      } else if (p.type === 'escalator') {
+      } else if (ftype === 'escalator') {
         icon.appendChild(el('path', { d:'M -12 8 h 6 l 8 -10 h 6', stroke:iconColor }));
         icon.appendChild(el('circle', { cx:7, cy:-9, r:1.8, fill:iconColor, stroke:'none' }));
         icon.appendChild(el('path', { d:'M 2 2 l 4 -4 l 2 1', stroke:iconColor }));
@@ -833,7 +833,7 @@
       g.appendChild(icon);
 
       g.appendChild(el('text', {
-        x:0, y: half + 14, 'text-anchor':'middle', className:'facility-label', text: p.label || p.type
+        x:0, y: half + 14, 'text-anchor':'middle', className:'facility-label', text: p.label || ftype || p.type
       }));
 
       facilitiesLayer.appendChild(g);
@@ -1498,6 +1498,8 @@
       state.floor = fs.includes(defaultFloor) ? defaultFloor : (fs[0] || 'L2');
       rebuildFloorSwitcher();
       render();
+      const storeCount = getFeatures().filter(f => f.properties && f.properties.kind === 'store').length;
+      if (storeCount > 0) statusText.textContent = `${storeCount} stores found`;
     }
 
     // Keyboard escape to clear selection
@@ -1515,6 +1517,9 @@
   </script>
 </body>
 </html>
+
+
+
 
 
 
