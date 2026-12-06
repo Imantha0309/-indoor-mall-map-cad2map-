@@ -740,6 +740,45 @@
     }
     refreshStyles();
   }
+  async function getAiLayerSuggestions() {
+    const status = document.getElementById('aiSuggestStatus');
+    if (!state.data) { if (status) status.textContent = 'Convert a drawing first.'; return; }
+    const layers = (state.data.cad && state.data.cad.layers) || [];
+    if (!layers.length) { if (status) status.textContent = 'No layers available.'; return; }
+    if (status) status.textContent = 'Asking Claude for suggestions...';
+    try {
+      const r = await fetch('/api/classify-layers', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ layers: layers.map(l => ({name:l.name, count:l.count})) })
+      });
+      const j = await r.json().catch(()=> ({}));
+      if (!r.ok) throw new Error(j.detail || 'Request failed');
+      const suggestions = j.suggestions || [];
+      // apply suggestions to the picker UI (user can still confirm/edit by unchecking)
+      const byName = {};
+      suggestions.forEach(s => { if (s && s.name) byName[String(s.name)] = s; });
+      document.querySelectorAll('[data-pick-store-layer]').forEach(cb => {
+        const name = cb.getAttribute('data-pick-store-layer');
+        const s = byName[name];
+        if (!s) return;
+        if (s.kind === 'store') cb.checked = true;
+        if (s.kind === 'facility' || s.kind === 'wall' || s.kind === 'other') cb.checked = false;
+      });
+      // also tag non-store facility suggestions
+      for (const it of state.featureItems) {
+        const s = byName[it.layer];
+        if (!s) continue;
+        if (s.kind === 'facility') { it.feature.properties._kind='facility'; it.feature.properties.kind='facility'; it.feature.properties._facilityType = guessFacilityType(it.feature.properties); it.feature.properties.facilityType = it.feature.properties._facilityType; it.feature.properties.label = facilityLabel(it.feature.properties._facilityType); }
+        if (s.kind === 'store') { it.feature.properties._kind='store'; it.feature.properties.kind='store'; it.feature.properties.category = s.suggestedCategory || it.feature.properties.category || guessCategoryFromLayer(it.layer); it.feature.properties.iconType = s.suggestedIcon || guessIconFromCategory(it.feature.properties.category); }
+      }
+      refreshStyles();
+      const storeLayers = suggestions.filter(s=>s.kind==='store').map(s=>s.name);
+      if (status) status.textContent = `Suggestions ready. Store layers: ${storeLayers.join(', ') || '(none)'}. Review and click "Rebuild directory from selected layers".`;
+    } catch (err) {
+      if (status) status.textContent = 'AI suggestions unavailable: ' + (err.message || err);
+    }
+  }
+
   async function rebuildFromPickedLayers() {
     const names = getPickedStoreLayers();
     if (!names.length) { setStatus('Select at least one layer.', true); return; }
@@ -1233,6 +1272,8 @@ Files:
   $('buildBtn').addEventListener('click', buildDirectoryAndOpen);
   const rebuildFromLayersBtn = document.getElementById('rebuildFromLayersBtn');
   if (rebuildFromLayersBtn) rebuildFromLayersBtn.addEventListener('click', rebuildFromPickedLayers);
+  const aiSuggestBtn = document.getElementById('aiSuggestBtn');
+  if (aiSuggestBtn) aiSuggestBtn.addEventListener('click', getAiLayerSuggestions);
   $('exportDirGeoBtn').addEventListener('click', exportDirectoryGeoJSON);
   $('exportFolderBtn').addEventListener('click', exportSiteFolder);
   $('export').addEventListener('click', exportCadGeoJSON);

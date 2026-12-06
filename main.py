@@ -325,6 +325,14 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
                     'type':'Feature','geometry': pt,
                     'properties': {'kind':'facility','type':ftype,'floor':fl,'label':p.get('label') or _facility_label(ftype),'sourceLayer':p.get('layer') or ''}
                 })
+            else:
+                # keep closed shapes so they can be promoted to stores in mall.html
+                poly = _to_polygon_geometry(src.get('geometry') or {})
+                if poly:
+                    raw_features.append({
+                        'type':'Feature','geometry': poly,
+                        'properties': {'kind':'shape','floor':fl,'sourceLayer': p.get('layer') or '', 'note':'Unassigned shape'}
+                    })
 
     # add you-are-here per floor
     floors = sorted({str(e.get('floor') or floor) for e in floor_entries})
@@ -535,6 +543,14 @@ def get_project_directory(project_id: str):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+@app.post("/api/projects/save")
+def save_project_alias(payload: dict = Body(...)):
+    # Alias for convenience: {projectId, ...payload}
+    project_id = payload.get('projectId') or payload.get('id')
+    if not project_id:
+        raise HTTPException(400, 'projectId is required')
+    return update_project(project_id, payload)
+
 @app.put("/api/projects/{project_id}")
 def update_project(project_id: str, payload: dict = Body(...)):
     manifest = _load_manifest(project_id)
@@ -610,6 +626,82 @@ def snapshot_project(project_id: str, payload: dict = Body({})):
     }
     _write_json(snap_dir / f"{snap_id}.json", snap)
     return {"ok": True, "snapshotId": snap_id, "name": name}
+
+
+@app.post("/api/classify-layers")
+def classify_layers(payload: dict = Body(...)):
+    """Optional: ask Claude to classify CAD layer names. Requires ANTHROPIC_API_KEY."""
+    import os
+    import urllib.request
+    import urllib.error
+
+    api_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not api_key:
+        raise HTTPException(400, "ANTHROPIC_API_KEY is not set. This step is optional.")
+
+    layers = payload.get("layers") or []
+    if not isinstance(layers, list) or not layers:
+        raise HTTPException(400, "Provide layers: [{name, count}]")
+
+    clean = []
+    for l in layers[:200]:
+        if isinstance(l, dict):
+            clean.append({"name": str(l.get("name", ""))[:120], "count": int(l.get("count") or 0)})
+        else:
+            clean.append({"name": str(l)[:120], "count": 0})
+
+    prompt = (
+        "Classify these CAD layer names for an indoor mall floor plan. "
+        "Return JSON only (no markdown) with this shape: "
+        '{"layers":[{"name":"...","kind":"store|wall|facility|other",'
+        '"suggestedCategory":"Fashion|Tech|Beauty|Food|Kids|Lifestyle|Services|Other",'
+        '"suggestedIcon":"fashion|tech|beauty|food|kids|home|lifestyle|services"}]}\n'
+        "Rules: kind=store for shop/unit/tenant/lease/retail spaces. "
+        "kind=facility for restroom/toilet/stairs/lift/elevator/escalator. "
+        "kind=wall for walls/columns/structure. kind=other for unknown.\n"
+        "Layers:\n" + json.dumps(clean, ensure_ascii=False)
+    )
+
+    body = {
+        "model": os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
+        "max_tokens": 1200,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "content-type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="ignore")[:500]
+        raise HTTPException(502, f"Claude API error: {detail}")
+    except Exception as e:
+        raise HTTPException(502, f"Claude API request failed: {e}")
+
+    text = ""
+    for part in out.get("content", []):
+        if part.get("type") == "text":
+            text += part.get("text", "")
+    text = text.strip()
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        m = re.search(r"\{[\s\S]*\}", text)
+        if not m:
+            raise HTTPException(502, "Claude returned non-JSON output")
+        parsed = json.loads(m.group(0))
+
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("layers"), list):
+        raise HTTPException(502, "Claude returned unexpected JSON shape")
+    return {"suggestions": parsed["layers"]}
 
 
 @app.get("/")

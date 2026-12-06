@@ -265,7 +265,11 @@
         <input id="uploadInput" type="file" accept=".geojson,.json,application/geo+json,application/json" hidden>
         <button id="exportBtn" class="tool-btn" type="button" title="Export current layout as GeoJSON">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Export
+          Export GeoJSON
+        </button>
+        <button id="exportDirBtn" class="tool-btn" type="button" title="Export directory as a zip (viewer + data)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M7 7l1 12h8l1-12M9 7V5h6v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Export directory
         </button>
       </div>
     </header>
@@ -375,6 +379,10 @@
             </select>
           </div>
           <div class="panel-section">
+            <div class="panel-label">Floor</div>
+            <input id="editFloor" type="text" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit" placeholder="L1">
+          </div>
+          <div class="panel-section">
             <div class="panel-label">Opening hours</div>
             <div class="panel-value" id="panelHours"></div>
           </div>
@@ -407,6 +415,7 @@
     <div class="tt-name" id="ttName"></div>
     <div class="tt-meta" id="ttMeta"></div>
   </div>
+  <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
   <script>
   (() => {
     'use strict';
@@ -474,6 +483,9 @@
     function featuresByFloor(floor) { return getFeatures().filter(f => f.properties && f.properties.floor === floor); }
     function storeFeatures(floor = state.floor) {
       return featuresByFloor(floor).filter(f => f.properties.kind === 'store' && f.geometry.type === 'Polygon');
+    }
+    function shapeFeatures(floor = state.floor) {
+      return featuresByFloor(floor).filter(f => f.properties.kind === 'shape' && f.geometry.type === 'Polygon');
     }
     function facilityFeatures(floor = state.floor) {
       return featuresByFloor(floor).filter(f => f.properties.kind === 'facility' && f.geometry.type === 'Point');
@@ -557,6 +569,10 @@
 
       // Route (if any)
       drawRoute();
+
+      // Unassigned shapes (click to mark as store)
+      const shapes = shapeFeatures(state.floor);
+      shapes.forEach(s => drawShape(s));
 
       // Stores
       const stores = storeFeatures(state.floor);
@@ -735,6 +751,55 @@
         g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
         g.appendChild(el('line', { x1:x, y1:y, x2:x+r, y2:y, stroke:'#7b74a8', 'stroke-width':'0.8' }));
       }
+    }
+
+    function drawShape(feature) {
+      const p = feature.properties;
+      const pts = polyPoints(feature);
+      const b = bboxOfPoints(pts);
+      const cx = (b.minX + b.maxX) / 2;
+      const cy = (b.minY + b.maxY) / 2;
+      const g = el('g', { className: 'shape-group', 'data-shape-id': p._sid || '' });
+      const pointsAttr = pts.map(pt => pt.join(',')).join(' ');
+      g.appendChild(el('polygon', {
+        points: pointsAttr,
+        fill: '#f3f1ea',
+        stroke: '#b9b2a6',
+        'stroke-width': '1.2',
+        'stroke-dasharray': '5 4',
+        className: 'store-shape'
+      }));
+      g.appendChild(el('text', { x: cx, y: cy, 'text-anchor':'middle', 'font-size':'11', fill:'#8a8276', 'font-family':'Inter, system-ui, sans-serif', text: 'Click to mark as store' }));
+      g.addEventListener('click', (e) => {
+        e.stopPropagation();
+        promoteShapeToStore(feature);
+      });
+      storesLayer.appendChild(g);
+    }
+
+    function promoteShapeToStore(feature) {
+      const p = feature.properties;
+      const floor = p.floor || state.floor || 'L1';
+      const seq = storeFeatures(floor).length + 1;
+      const unitCode = `${floor}-${String(seq).padStart(2,'0')}`;
+      p.kind = 'store';
+      p.id = (p.id || slugify(unitCode));
+      p.name = p.name || `Store ${seq}`;
+      p.unitCode = p.unitCode || unitCode;
+      p.category = p.category || 'Other';
+      p.iconType = p.iconType || 'lifestyle';
+      p.color = '#E6DEFA';
+      p.hours = p.hours || '10:00 AM - 10:00 PM';
+      p.entrance = p.entrance || { edge:'bottom', t:0.5 };
+      delete p.note;
+      rebuildFloorSwitcher();
+      render();
+      selectStore(p.id);
+      scheduleProjectSave('shape promoted to store');
+    }
+
+    function slugify(s) {
+      return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || ('id-' + Math.random().toString(36).slice(2,8));
     }
 
     function drawStore(feature) {
@@ -1004,6 +1069,7 @@
       const eu = document.getElementById('editUnit'); if (eu) eu.value = p.unitCode || '';
       const ec = document.getElementById('editCategory'); if (ec) ec.value = p.category || 'Fashion';
       const ei = document.getElementById('editIcon'); if (ei) ei.value = p.iconType || 'fashion';
+      const ef = document.getElementById('editFloor'); if (ef) ef.value = p.floor || state.floor;
       document.getElementById('panelHours').textContent = p.hours || 'Hours not available';
       document.getElementById('panelLocation').textContent = `${fmtFloor(p.floor)} · Unit ${p.unitCode || ''}`;
       document.getElementById('directionsNoteWrap').style.display = 'none';
@@ -1025,13 +1091,16 @@
       const unit = document.getElementById('editUnit')?.value ?? p.unitCode;
       const cat = document.getElementById('editCategory')?.value ?? p.category;
       const icon = document.getElementById('editIcon')?.value ?? p.iconType;
+      const floor = document.getElementById('editFloor')?.value ?? p.floor;
       p.name = name;
       p.unitCode = unit;
       p.category = cat;
       p.iconType = icon;
+      p.floor = (floor || p.floor || state.floor).trim();
       document.getElementById('panelName').textContent = p.name || 'Unnamed store';
       document.getElementById('panelUnit').textContent = p.unitCode || '';
       document.getElementById('panelLocation').textContent = `${fmtFloor(p.floor)} · Unit ${p.unitCode || ''}`;
+      rebuildFloorSwitcher();
       render();
       // keep panel open (render rebuilt DOM)
       openPanel(state.selectedId);
@@ -1042,7 +1111,7 @@
       if (!el) return;
       el.addEventListener('change', updateSelectedStoreFromPanel);
     });
-    ['editCategory','editIcon'].forEach(id => {
+    ['editCategory','editIcon','editFloor'].forEach(id => {
       const el = document.getElementById(id);
       if (!el) return;
       el.addEventListener('change', updateSelectedStoreFromPanel);
@@ -1365,6 +1434,41 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       statusText.textContent = 'GeoJSON exported';
+    }
+
+    const exportDirBtn = document.getElementById('exportDirBtn');
+    if (exportDirBtn) exportDirBtn.addEventListener('click', exportDirectoryZip);
+    async function exportDirectoryZip() {
+      if (!state.data) return;
+      statusText.textContent = 'Building directory zip...';
+      try {
+        let viewerHtml = '';
+        try {
+          const r = await fetch('./mall.html', { cache: 'no-store' });
+          if (r.ok) viewerHtml = await r.text();
+        } catch {}
+        if (!viewerHtml) viewerHtml = document.documentElement.outerHTML;
+        const dataJson = JSON.stringify(state.data);
+        const injected = viewerHtml.replace(
+          /const SAMPLE_DATA = [\s\S]*?;\n\n\s*\/\/ -------------------- STATE --------------------/,
+          `const SAMPLE_DATA = ${dataJson};\n\n    // -------------------- STATE --------------------`
+        );
+        const finalHtml = injected !== viewerHtml ? injected : viewerHtml;
+        const zip = new JSZip();
+        zip.file('index.html', finalHtml);
+        zip.file('mall-data.geojson', JSON.stringify(state.data, null, 2));
+        zip.file('README.txt', 'Mall Directory Export\n\nOpen index.html in a browser, or serve this folder with any static web server.\nThe viewer loads mall-data.geojson from the same folder.\n');
+        const blob = await zip.generateAsync({ type: 'blob' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = 'mall-directory-site.zip';
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        statusText.textContent = 'Directory zip exported';
+      } catch (err) {
+        console.error(err);
+        statusText.textContent = 'Export failed: ' + (err.message || err);
+      }
     }
 
 
