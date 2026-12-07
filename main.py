@@ -27,13 +27,24 @@ app = FastAPI(title="CAD to Map")
 # -------------------- detection config --------------------
 # Configurable keyword lists (edit these, not the detection logic).
 STORE_LAYER_KEYWORDS = ["STORE", "SHOP", "UNIT", "TENANT", "LEASE"]
+WALL_LAYER_KEYWORDS = ["WALL", "A-WALL", "PARTITION", "WALLS"]
 FACILITY_KEYWORDS = {
     "restroom": ["WC", "TOILET", "RESTROOM", "WASHROOM", "BATHROOM"],
     "stairs": ["STAIR", "STAIRS", "STEP"],
     "elevator": ["LIFT", "ELEVATOR", "ELEV"],
     "escalator": ["ESCALATOR", "ESC"],
+    "entrance": ["ENTRANCE", "ENTRY"],
 }
-MIN_STORE_AREA_RATIO = 0.002  # fallback: closed shapes above this ratio of max area
+# Multi-floor single-DXF import (Part 1)
+FLOOR_PREFIX_RE = r'^(?:([A-Za-z]*\d+)|G|GF|LG|UG)_'
+FLOOR_ROLE_NAMES = {"STORES","CORRIDOR","WALLS","ATRIUM","FACILITIES","TEXT_STORES","TEXT_UNITS","LABEL"}
+FLOOR_PREFIX_ALIASES = {"G": "G", "GF": "G", "LG": "LG", "UG": "UG"}
+MIN_STORE_AREA_RATIO = 0.002  # fallback: closed shapes above this ratio of max area (legacy)
+MIN_STORE_AREA_BBOX_RATIO = 0.001   # min store area as ratio of drawing bbox area (0.1%)
+MAX_STORE_AREA_BBOX_RATIO = 0.40    # max store area as ratio of drawing bbox area
+MIN_STORE_POINTS = 4                # minimum polygon points
+MAX_STORE_ASPECT_RATIO = 8.0        # ignore very thin shapes
+MAX_AUTO_STORE_CANDIDATES = 80      # if exceeded with no layer match, require manual layer selection
 
 # -------------------- helpers --------------------
 def _now_iso() -> str:
@@ -211,14 +222,53 @@ def _normalize_features_to_mall(features: list[dict]) -> list[dict]:
     return out
 
 
-def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list[str] | None = None) -> list[dict]:
+def _shape_metrics(poly_coords: list) -> dict:
+    ring = poly_coords[0] if poly_coords else []
+    if not ring:
+        return {"area": 0.0, "points": 0, "aspect": 999.0, "bbox_area": 0.0}
+    xs = [p[0] for p in ring]
+    ys = [p[1] for p in ring]
+    w = max(xs) - min(xs) if xs else 0.0
+    h = max(ys) - min(ys) if ys else 0.0
+    bbox_area = abs(w * h)
+    aspect = (max(w, h) / max(min(w, h), 1e-9)) if (w > 0 and h > 0) else 999.0
+    # count unique points (excluding duplicate closing point)
+    pts = ring[:-1] if len(ring) > 1 and ring[0] == ring[-1] else ring
+    return {"area": _poly_area(poly_coords), "points": len(pts), "aspect": aspect, "bbox_area": bbox_area, "width": w, "height": h}
+
+
+def _drawing_bbox_area(features: list[dict]) -> float:
+    minx = miny = float('inf')
+    maxx = maxy = float('-inf')
+    found = False
+    def visit(coords):
+        nonlocal minx, miny, maxx, maxy, found
+        if not isinstance(coords, list):
+            return
+        if len(coords) >= 2 and isinstance(coords[0], (int, float)) and isinstance(coords[1], (int, float)):
+            x, y = float(coords[0]), float(coords[1])
+            minx = min(minx, x); miny = min(miny, y); maxx = max(maxx, x); maxy = max(maxy, y)
+            found = True
+            return
+        for v in coords:
+            visit(v)
+    for f in features:
+        visit((f.get('geometry') or {}).get('coordinates'))
+    if not found:
+        return 0.0
+    return max(0.0, (maxx - minx) * (maxy - miny))
+
+
+def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list[str] | None = None, wall_layer_names: list[str] | None = None) -> tuple[list[dict], dict]:
     # mark features with kind/_kind/_floor and defaults
     store_keywords = [k.upper() for k in STORE_LAYER_KEYWORDS]
 
     # determine store layers: explicit choice wins, else keyword match
     store_layers = set()
+    matched_by_name = False
     if store_layer_names:
         store_layers = {str(n) for n in store_layer_names}
+        matched_by_name = True
     else:
         for f in features:
             p=f.get('properties') or {}
@@ -226,15 +276,53 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
             upper = layer.upper()
             if any(k in upper for k in store_keywords):
                 store_layers.add(layer)
+        matched_by_name = len(store_layers) > 0
 
-    # compute area threshold for fallback (relative to max)
-    areas = []
+    # determine wall/background layers
+    wall_layers = set()
+    if wall_layer_names:
+        wall_layers = {str(n) for n in wall_layer_names}
+    else:
+        for f in features:
+            p=f.get('properties') or {}
+            layer = str(p.get('layer',''))
+            upper = layer.upper()
+            if any(k in upper for k in WALL_LAYER_KEYWORDS):
+                wall_layers.add(layer)
+
+    drawing_bbox_area = _drawing_bbox_area(features)
+    min_area = drawing_bbox_area * MIN_STORE_AREA_BBOX_RATIO if drawing_bbox_area > 0 else 0.0
+    max_area = drawing_bbox_area * MAX_STORE_AREA_BBOX_RATIO if drawing_bbox_area > 0 else float('inf')
+
+    # Count valid store candidates (for ambiguity guard when no layer name matched)
+    valid_candidate_count = 0
     for f in features:
-        g=f.get('geometry') or {}
+        p = f.get('properties') or {}
+        g = f.get('geometry') or {}
         poly = _to_polygon_geometry(g)
-        if poly: areas.append(_poly_area(poly.get('coordinates')))
-    max_area = max(areas) if areas else 0
-    min_area = max_area * MIN_STORE_AREA_RATIO if max_area else 0
+        is_closed = bool(p.get('closed')) or g.get('type') == 'Polygon'
+        if not (poly and is_closed):
+            continue
+        # exclude obvious non-store geometry
+        if p.get('hatch'):
+            continue
+        et = str(p.get('type') or '').upper()
+        if et in ('CIRCLE', 'ELLIPSE'):
+            continue
+        metrics = _shape_metrics(poly.get('coordinates') or [])
+        if metrics['points'] < MIN_STORE_POINTS:
+            continue
+        if metrics['area'] <= 0:
+            continue
+        if min_area and metrics['area'] < min_area:
+            continue
+        if max_area and metrics['area'] > max_area:
+            continue
+        if metrics['aspect'] > MAX_STORE_ASPECT_RATIO:
+            continue
+        valid_candidate_count += 1
+
+    ambiguous = (not matched_by_name) and (valid_candidate_count > MAX_AUTO_STORE_CANDIDATES)
 
     out=[]
     for f in features:
@@ -243,9 +331,11 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
         g=f.get('geometry') or {}
         poly = _to_polygon_geometry(g)
         is_closed = bool(p.get('closed')) or g.get('type') == 'Polygon'
-        area = _poly_area(poly.get('coordinates')) if poly else 0
+        metrics = _shape_metrics(poly.get('coordinates') or []) if poly else {"area": 0.0, "points": 0, "aspect": 999.0}
+        area = metrics['area']
         layer = str(p.get('layer',''))
         text_block = f"{p.get('source_block','')} {layer} {p.get('text','')}".upper()
+        entity_type = str(p.get('type') or '').upper()
         kind = 'ignore'
         facility_type = None
         for ftype, keywords in FACILITY_KEYWORDS.items():
@@ -255,11 +345,19 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
                     kind = 'facility'
                     break
         if kind != 'facility' and poly and is_closed:
+            is_hatch = bool(p.get('hatch'))
+            is_round = entity_type in ('CIRCLE', 'ELLIPSE')
+            too_few_points = metrics['points'] < MIN_STORE_POINTS
+            too_small = bool(min_area and area < min_area)
+            too_large = bool(max_area != float('inf') and area > max_area)
+            too_thin = metrics['aspect'] > MAX_STORE_ASPECT_RATIO
+            candidate_ok = not (is_hatch or is_round or too_few_points or too_small or too_large or too_thin or area <= 0)
             if store_layers:
-                if layer in store_layers:
+                if layer in store_layers and candidate_ok:
                     kind = 'store'
             else:
-                if area >= min_area and area > 0:
+                # No explicit store layer names: only auto-tag when not ambiguous
+                if (not ambiguous) and candidate_ok:
                     kind = 'store'
         if kind == 'store':
             p['category'] = p.get('category') or _guess_category(layer)
@@ -273,11 +371,164 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
             p['label'] = p.get('label') or _facility_label(p['_facilityType'])
             p['kind'] = 'facility'
         else:
-            # don't force kind on non-detected features
-            p.pop('kind', None)
+            # wall/background linework
+            if layer in wall_layers and not p.get('hatch') and g.get('type') in ('LineString', 'MultiLineString'):
+                p['kind'] = 'wall'
+                kind = 'wall'
+            else:
+                # don't force kind on non-detected features
+                p.pop('kind', None)
         p['_kind'] = kind
         out.append({**f, 'properties': p})
-    return out
+
+    meta = {
+        "storeLayersMatched": sorted(store_layers),
+        "matchedByName": matched_by_name,
+        "ambiguous": ambiguous,
+        "candidateCount": valid_candidate_count,
+        "needsLayerSelection": ambiguous,
+        "detectionMessage": ("Drawing may not be a floor plan. Select store layer(s) manually." if ambiguous else None),
+    }
+    return out, meta
+
+
+def _point_in_poly(pt, poly_coords):
+    # poly_coords: [ring, ...]
+    if not pt or not poly_coords:
+        return False
+    x, y = pt[0], pt[1]
+    ring = poly_coords[0]
+    inside = False
+    n = len(ring)
+    for i in range(n):
+        x1, y1 = ring[i]
+        x2, y2 = ring[(i + 1) % n]
+        if ((y1 > y) != (y2 > y)):
+            xinters = (x2 - x1) * (y - y1) / ((y2 - y1) or 1e-12) + x1
+            if x < xinters:
+                inside = not inside
+    return inside
+
+
+def _poly_bbox(poly_coords):
+    ring = (poly_coords or [[]])[0] or []
+    xs = [p[0] for p in ring]
+    ys = [p[1] for p in ring]
+    if not xs or not ys:
+        return None
+    return (min(xs), min(ys), max(xs), max(ys))
+
+
+def _point_in_bbox(pt, bbox):
+    if not pt or not bbox:
+        return False
+    x, y = pt[0], pt[1]
+    return bbox[0] <= x <= bbox[2] and bbox[1] <= y <= bbox[3]
+
+
+def _dist2(a, b):
+    return (a[0]-b[0])**2 + (a[1]-b[1])**2
+
+
+def _apply_text_to_stores(features: list[dict]) -> list[dict]:
+    """Match same-floor TEXT_STORES / TEXT_UNITS to containing store polygons."""
+    stores = []
+    texts = []
+    for f in features:
+        p = f.get('properties') or {}
+        g = f.get('geometry') or {}
+        kind = p.get('_kind') or p.get('kind')
+        if kind == 'store':
+            poly = _to_polygon_geometry(g)
+            if poly:
+                stores.append((f, poly))
+        elif g.get('type') == 'Point' and (p.get('text') or p.get('name')):
+            texts.append(f)
+
+    used_name = set()
+    used_unit = set()
+
+    def _role(tp):
+        role = str(tp.get('role') or '').upper()
+        layer = str(tp.get('layer') or '').upper()
+        if role in ('TEXT_STORES', 'TEXT_UNITS'):
+            return role
+        if layer.endswith('TEXT_STORES') or 'TEXT_STORES' in layer:
+            return 'TEXT_STORES'
+        if layer.endswith('TEXT_UNITS') or 'TEXT_UNITS' in layer:
+            return 'TEXT_UNITS'
+        return role
+
+    for s, poly in stores:
+        coords = poly.get('coordinates') or []
+        if not coords:
+            continue
+        sp = s.setdefault('properties', {})
+        s_floor = str(sp.get('_floor') or sp.get('floor') or '')
+        bbox = _poly_bbox(coords)
+        centroid = _geom_centroid(poly)
+        cpt = centroid.get('coordinates') if isinstance(centroid, dict) else None
+
+        def pick(role_name):
+            best = None
+            best_d = None
+            # pass 1: inside polygon
+            for i, t in enumerate(texts):
+                key = (role_name, i)
+                if key in (used_name if role_name == 'TEXT_STORES' else used_unit):
+                    continue
+                tp = t.get('properties') or {}
+                tg = t.get('geometry') or {}
+                pt = tg.get('coordinates')
+                txt = str(tp.get('text') or tp.get('name') or '').strip()
+                if not pt or not txt:
+                    continue
+                t_floor = str(tp.get('_floor') or tp.get('floor') or '')
+                if s_floor and t_floor and s_floor != t_floor:
+                    continue
+                if _role(tp) != role_name:
+                    continue
+                if _point_in_poly(pt, coords):
+                    d = _dist2(pt, cpt) if cpt else 0.0
+                    if best is None or d < best_d:
+                        best = (i, txt); best_d = d
+            if best:
+                return best
+            # pass 2: nearest to centroid within bbox
+            for i, t in enumerate(texts):
+                key = (role_name, i)
+                if key in (used_name if role_name == 'TEXT_STORES' else used_unit):
+                    continue
+                tp = t.get('properties') or {}
+                tg = t.get('geometry') or {}
+                pt = tg.get('coordinates')
+                txt = str(tp.get('text') or tp.get('name') or '').strip()
+                if not pt or not txt:
+                    continue
+                t_floor = str(tp.get('_floor') or tp.get('floor') or '')
+                if s_floor and t_floor and s_floor != t_floor:
+                    continue
+                if _role(tp) != role_name:
+                    continue
+                if _point_in_bbox(pt, bbox):
+                    d = _dist2(pt, cpt) if cpt else 0.0
+                    if best is None or d < best_d:
+                        best = (i, txt); best_d = d
+            return best
+
+        name_pick = pick('TEXT_STORES')
+        if name_pick:
+            sp['name'] = name_pick[1]
+            used_name.add(('TEXT_STORES', name_pick[0]))
+
+        unit_pick = pick('TEXT_UNITS')
+        if unit_pick:
+            sp['unitCode'] = unit_pick[1]
+            used_unit.add(('TEXT_UNITS', unit_pick[0]))
+
+        # fallback: if name is missing but a TEXT_UNITS-like code got nothing, leave name for builder fallback
+        # do not guess names from unrelated text; keep "Store N" fallback in builder.
+    return features
 
 
 def _build_directory_from_converted(converted: dict, floor: str, staged: list[dict] | None = None) -> dict:
@@ -320,11 +571,25 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
             elif kind == 'facility':
                 g = src.get('geometry') or {}
                 pt = g if g.get('type') == 'Point' else {'type':'Point','coordinates': _geom_centroid(g)}
-                ftype = p.get('_facilityType') or p.get('facilityType') or _guess_facility_type(p)
+                ftype = p.get('_facilityType') or p.get('facilityType') or p.get('facility_type') or _guess_facility_type(p)
+                connector_id = p.get('connector_id') or p.get('connectorId') or ''
                 raw_features.append({
                     'type':'Feature','geometry': pt,
-                    'properties': {'kind':'facility','type':ftype,'floor':fl,'label':p.get('label') or _facility_label(ftype),'sourceLayer':p.get('layer') or ''}
+                    'properties': {
+                        'kind':'facility','type':ftype,'floor':fl,
+                        'label':p.get('label') or _facility_label(ftype),
+                        'sourceLayer':p.get('layer') or '',
+                        'connectorId': connector_id,
+                        'blockName': p.get('block_name') or p.get('source_block') or ''
+                    }
                 })
+            elif kind == 'wall':
+                g = src.get('geometry') or {}
+                if g.get('type') in ('LineString', 'MultiLineString'):
+                    raw_features.append({
+                        'type':'Feature','geometry': g,
+                        'properties': {'kind':'wall','floor':fl,'sourceLayer': p.get('layer') or ''}
+                    })
             else:
                 # keep closed shapes so they can be promoted to stores in mall.html
                 poly = _to_polygon_geometry(src.get('geometry') or {})
@@ -337,16 +602,86 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
     # add you-are-here per floor
     floors = sorted({str(e.get('floor') or floor) for e in floor_entries})
     default_floor = floor or (floors[0] if floors else 'L1')
+
+    def _is_entrance_main(props):
+        cid = str(props.get('connectorId') or '').upper()
+        bname = str(props.get('blockName') or '').upper()
+        ftype = str(props.get('type') or '').lower()
+        label = str(props.get('label') or '').upper()
+        return (ftype == 'entrance' and ('MAIN' in cid or 'MAIN' in bname or cid == 'ENTRANCE_MAIN' or bname == 'ENTRANCE_MAIN')) or bname == 'ENTRANCE_MAIN' or cid == 'MAIN' and ftype == 'entrance'
+
+    # find entrance main point (prefer default/floor 1)
+    entrance_pt = None
+    entrance_cid = None
+    ordered_floors = [default_floor] + [fl for fl in floors if fl != default_floor]
+    for fl in ordered_floors:
+        for f in raw_features:
+            p = f.get('properties') or {}
+            if p.get('kind') != 'facility' or str(p.get('floor')) != str(fl):
+                continue
+            if _is_entrance_main(p) and (f.get('geometry') or {}).get('type') == 'Point':
+                entrance_pt = f['geometry']['coordinates']
+                entrance_cid = str(p.get('connectorId') or '')
+                break
+        if entrance_pt:
+            break
+
     for fl in floors:
         pts=[]
+        floor_connectors = []
         for f in raw_features:
-            if f['properties'].get('floor') != fl: continue
-            g=f['geometry']
-            if g['type']=='Point': pts.append(g['coordinates'])
-            elif g['type']=='Polygon': pts.extend(g['coordinates'][0])
-        if pts:
+            p = f.get('properties') or {}
+            if str(p.get('floor')) != str(fl):
+                continue
+            g=f.get('geometry') or {}
+            if g.get('type')=='Point':
+                pts.append(g['coordinates'])
+                if p.get('kind') == 'facility':
+                    floor_connectors.append(f)
+            elif g.get('type')=='Polygon':
+                pts.extend(g.get('coordinates', [[]])[0])
+        you_pt = None
+        # floor 1 / default floor: ENTRANCE_MAIN
+        if str(fl) == str(default_floor) and entrance_pt:
+            you_pt = entrance_pt
+        else:
+            # other floors: same connector id as entrance, else nearest connector
+            if entrance_cid:
+                for f in floor_connectors:
+                    p = f.get('properties') or {}
+                    if str(p.get('connectorId') or '') == entrance_cid and (f.get('geometry') or {}).get('type') == 'Point':
+                        you_pt = f['geometry']['coordinates']
+                        break
+            if you_pt is None and floor_connectors:
+                # nearest stairs/lift/escalator on other floors (fallback), then any facility
+                if pts:
+                    cx=sum(p[0] for p in pts)/len(pts); cy=sum(p[1] for p in pts)/len(pts)
+                    preferred = []
+                    others = []
+                    for f in floor_connectors:
+                        g=f.get('geometry') or {}
+                        if g.get('type')!='Point': continue
+                        p = f.get('properties') or {}
+                        ftype = str(p.get('type') or '').lower()
+                        if ftype in ('stairs','elevator','escalator'):
+                            preferred.append(f)
+                        else:
+                            others.append(f)
+                    pool = preferred or others
+                    best=None; best_d=None
+                    for f in pool:
+                        g=f.get('geometry') or {}
+                        d=_dist2(g['coordinates'], [cx,cy])
+                        if best is None or d < best_d:
+                            best=g['coordinates']; best_d=d
+                    you_pt = best
+            if you_pt is None and entrance_pt and str(fl) == str(default_floor):
+                you_pt = entrance_pt
+        if you_pt is None and pts:
             cx=sum(p[0] for p in pts)/len(pts); cy=sum(p[1] for p in pts)/len(pts)
-            raw_features.append({'type':'Feature','geometry':{'type':'Point','coordinates':[cx,cy]},'properties':{'kind':'poi','type':'you-are-here','floor':fl,'label':'You are here'}})
+            you_pt = [cx,cy]
+        if you_pt:
+            raw_features.append({'type':'Feature','geometry':{'type':'Point','coordinates':you_pt},'properties':{'kind':'poi','type':'you-are-here','floor':fl,'label':'You are here'}})
 
     normalized = _normalize_features_to_mall(raw_features) if raw_features else raw_features
     return {
@@ -398,11 +733,14 @@ async def api_convert(
                 rotation_deg=rotation_deg,
             )
             # detect stores/facilities for UI feedback
-            result['features'] = _auto_tag_features(result.get('features') or [], 'L1')
+            result['features'], detect_meta = _auto_tag_features(result.get('features') or [], 'L1')
             stores_found = sum(1 for f in result.get('features',[]) if (f.get('properties') or {}).get('_kind') == 'store')
             facilities_found = sum(1 for f in result.get('features',[]) if (f.get('properties') or {}).get('_kind') == 'facility')
             result.setdefault('cad', {})['stores_found'] = stores_found
             result['cad']['facilities_found'] = facilities_found
+            result['cad']['needsLayerSelection'] = bool(detect_meta.get('needsLayerSelection'))
+            if detect_meta.get('detectionMessage'):
+                result['cad']['detectionMessage'] = detect_meta.get('detectionMessage')
             return result
         except ConversionError as exc:
             raise HTTPException(422, str(exc))
@@ -479,10 +817,47 @@ async def create_project(
         raise HTTPException(422, str(exc))
 
     floor_name = (floor or "L1").strip() or "L1"
-    converted['features'] = _auto_tag_features(converted.get('features') or [], floor_name)
+    detect_meta = {}
+    # Multi-floor import (e.g. IFC storeys / PDF pages): stage all floors.
+    imported_floors = converted.get("floors") if isinstance(converted.get("floors"), list) else None
+
+    # Single DXF with floor-prefixed layers (Part 1): split by feature.properties.floor
+    if not imported_floors:
+        by_floor = {}
+        for f in (converted.get("features") or []):
+            fl = ((f.get("properties") or {}).get("floor") or (f.get("properties") or {}).get("_floor"))
+            if fl:
+                by_floor.setdefault(str(fl), []).append(f)
+        if len(by_floor) > 1:
+            imported_floors = []
+            for fname in sorted(by_floor.keys(), key=lambda x: (len(x), x)):
+                imported_floors.append({"name": fname, "features": by_floor[fname]})
+
+    staged_floors = []
+    if imported_floors and len(imported_floors) > 1:
+        metas = []
+        for i, fl in enumerate(imported_floors):
+            fname = str(fl.get("name") or f"Floor {i+1}").strip() or f"Floor {i+1}"
+            feats = (fl.get("converted") or {}).get("features") if isinstance(fl.get("converted"), dict) else fl.get("features")
+            feats, meta = _auto_tag_features(list(feats or []), fname)
+            feats = _apply_text_to_stores(feats)
+            metas.append(meta)
+            staged_floors.append({"floor": fname, "features": feats})
+        # use first floor as current converted for backward compat
+        floor_name = staged_floors[0]["floor"]
+        converted = imported_floors[0].get("converted") if isinstance(imported_floors[0].get("converted"), dict) else converted
+        converted = dict(converted)
+        converted["features"] = staged_floors[0]["features"]
+        detect_meta = metas[0] if metas else {}
+        detect_meta["needsLayerSelection"] = any(m.get("needsLayerSelection") for m in metas)
+        if detect_meta["needsLayerSelection"]:
+            detect_meta["detectionMessage"] = "Drawing may not be a floor plan. Select store layer(s) manually."
+    else:
+        converted['features'], detect_meta = _auto_tag_features(converted.get('features') or [], floor_name)
+        converted['features'] = _apply_text_to_stores(converted.get('features') or [])
     _write_json(pdir / "converted.geojson", converted)
 
-    directory = _build_directory_from_converted(converted, floor_name, staged=[])
+    directory = _build_directory_from_converted(converted, floor_name, staged=staged_floors)
     _write_json(pdir / "directory.geojson", directory)
 
     manifest = {
@@ -500,7 +875,7 @@ async def create_project(
             "rotationDeg": rotation_deg,
             "epsg": epsg,
         },
-        "stagedFloors": [],
+        "stagedFloors": staged_floors,
         "lastView": "directory" if any(f.get('properties',{}).get('kind')=='store' for f in directory.get('features',[])) else "review",
         "files": {
             "source": f"source/{safe_source}",
@@ -511,12 +886,19 @@ async def create_project(
     _save_manifest(pid, manifest)
 
     stores_count = sum(1 for f in directory.get('features',[]) if f.get('properties',{}).get('kind')=='store')
+    needs_layer_selection = bool(detect_meta.get('needsLayerSelection')) or (stores_count == 0)
+    detection_message = detect_meta.get('detectionMessage')
+    if not detection_message and stores_count == 0:
+        detection_message = "No stores detected. Select store layer(s) manually."
     return {
         "project": manifest,
         "projectId": pid,
         "storesDetected": stores_count,
         "directory": directory,
         "converted": converted,
+        "floors": [{"name": sf["floor"], "featureCount": len(sf.get("features") or [])} for sf in staged_floors] if staged_floors else [],
+        "needsLayerSelection": needs_layer_selection if stores_count == 0 else False,
+        "detectionMessage": detection_message if stores_count == 0 else None,
     }
 
 
@@ -545,6 +927,23 @@ def get_project_directory(project_id: str):
     return json.loads(p.read_text(encoding="utf-8"))
 
 
+
+@app.get("/api/projects/{project_id}/model")
+def get_project_model(project_id: str, prefix: str | None = None):
+    pdir = _project_dir(project_id)
+    if not pdir.exists():
+        raise HTTPException(404, "Project not found")
+    try:
+        from model_builder import build_model_for_project
+        model = build_model_for_project(pdir, prefix_pattern=prefix)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    except Exception as exc:
+        raise HTTPException(500, f"Model build failed: {exc}")
+    return model
+
 @app.post("/api/projects/save")
 def save_project_alias(payload: dict = Body(...)):
     # Alias for convenience: {projectId, ...payload}
@@ -569,6 +968,8 @@ def update_project(project_id: str, payload: dict = Body(...)):
         manifest["lastView"] = payload["lastView"]
     if "storeLayerNames" in payload and isinstance(payload["storeLayerNames"], list):
         manifest["storeLayerNames"] = [str(x) for x in payload["storeLayerNames"]]
+    if "wallLayerNames" in payload and isinstance(payload["wallLayerNames"], list):
+        manifest["wallLayerNames"] = [str(x) for x in payload["wallLayerNames"]]
 
     pdir = _project_dir(project_id)
     if "converted" in payload and isinstance(payload["converted"], dict):
@@ -596,9 +997,17 @@ def build_project_directory(project_id: str, payload: dict = Body({})):
     floor = str(floor).strip() or "L1"
     staged = payload.get("stagedFloors") if isinstance(payload.get("stagedFloors"), list) else (manifest.get("stagedFloors") or [])
     store_layer_names = payload.get("storeLayerNames") if isinstance(payload.get("storeLayerNames"), list) else manifest.get("storeLayerNames")
-    if store_layer_names:
-        manifest["storeLayerNames"] = [str(x) for x in store_layer_names]
-        converted['features'] = _auto_tag_features(converted.get('features') or [], floor, store_layer_names=[str(x) for x in store_layer_names])
+    wall_layer_names = payload.get("wallLayerNames") if isinstance(payload.get("wallLayerNames"), list) else manifest.get("wallLayerNames")
+    if wall_layer_names is not None:
+        manifest["wallLayerNames"] = [str(x) for x in wall_layer_names]
+    if store_layer_names or wall_layer_names:
+        if store_layer_names:
+            manifest["storeLayerNames"] = [str(x) for x in store_layer_names]
+        converted['features'], _detect_meta = _auto_tag_features(
+            converted.get('features') or [], floor,
+            store_layer_names=[str(x) for x in store_layer_names] if store_layer_names else None,
+            wall_layer_names=[str(x) for x in wall_layer_names] if wall_layer_names else None,
+        )
         _write_json(pdir / "converted.geojson", converted)
     directory = _build_directory_from_converted(converted, floor, staged=staged)
     _write_json(pdir / "directory.geojson", directory)
@@ -641,7 +1050,7 @@ def classify_layers(payload: dict = Body(...)):
     gemini_key = os.environ.get("GEMINI_API_KEY")
     anthropic_key = os.environ.get("ANTHROPIC_API_KEY")
     if not provider:
-        provider = "gemini" if gemini_key else ("anthropic" if anthropic_key else "")
+        provider = "anthropic" if anthropic_key else ("gemini" if gemini_key else "")
 
     if provider not in ("gemini", "anthropic"):
         raise HTTPException(400, "No AI key set. Set GEMINI_API_KEY (recommended/free tier) or ANTHROPIC_API_KEY. This step is optional.")
@@ -740,9 +1149,96 @@ def classify_layers(payload: dict = Body(...)):
     return {"suggestions": parsed["layers"], "provider": provider}
 
 
+@app.post("/api/trace-suggest")
+async def trace_suggest(file: UploadFile = File(...)):
+    """Optional: suggest store outlines/names from a plan image using Anthropic."""
+    import os
+    import base64
+    import urllib.request
+    import urllib.error
+
+    anthropic_key = os.environ.get("ANTHROPIC_API_KEY")
+    if not anthropic_key:
+        raise HTTPException(400, "No AI key set. Set ANTHROPIC_API_KEY to use AI suggestions. This feature is optional.")
+
+    data = await file.read(10 * 1024 * 1024)
+    if not data:
+        raise HTTPException(400, "Empty image file.")
+    content_type = file.content_type or "image/png"
+    if content_type not in ("image/png", "image/jpeg", "image/webp"):
+        # try to guess
+        suffix = Path(file.filename or "").suffix.lower()
+        content_type = {" .jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(suffix, "image/png")
+
+    b64 = base64.b64encode(data).decode("ascii")
+    prompt = (
+        "Look at this floor plan image. Suggest store/room outline polygons and names. "
+        "Return JSON only (no markdown) with shape: "
+        "{\"suggestions\":[{\"properties\":{\"name\":\"Store name\",\"kind\":\"store\",\"unitCode\":\"A1\"},"
+        "\"geometry\":{\"type\":\"Polygon\",\"coordinates\":[[[x,y],[x,y],[x,y],[x,y]]]}}]}"
+        " Use image pixel coordinates (origin top-left, x to right, y down). "
+        "Only include clear store/room candidates. If unsure, return {\"suggestions\":[]}."
+    )
+    body = {
+        "model": os.environ.get("ANTHROPIC_MODEL", "claude-3-5-haiku-latest"),
+        "max_tokens": 1600,
+        "messages": [{
+            "role": "user",
+            "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": content_type, "data": b64}},
+                {"type": "text", "text": prompt},
+            ],
+        }],
+    }
+    req = urllib.request.Request(
+        "https://api.anthropic.com/v1/messages",
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "content-type": "application/json",
+            "x-api-key": anthropic_key,
+            "anthropic-version": "2023-06-01",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="ignore")[:500]
+        raise HTTPException(502, f"AI API error: {detail}")
+    except Exception as e:
+        raise HTTPException(502, f"AI API request failed: {e}")
+
+    text = ""
+    for part in out.get("content", []):
+        if part.get("type") == "text":
+            text += part.get("text", "")
+    text = text.strip()
+    try:
+        parsed = json.loads(text)
+    except Exception:
+        m = re.search(r"\{[\s\S]*\}", text)
+        if not m:
+            return {"suggestions": [], "raw": text[:500]}
+        parsed = json.loads(m.group(0))
+    suggestions = parsed.get("suggestions") if isinstance(parsed, dict) else []
+    if not isinstance(suggestions, list):
+        suggestions = []
+    return {"suggestions": suggestions}
+
+
+@app.middleware("http")
+async def add_utf8_charset(request, call_next):
+    response = await call_next(request)
+    ct = response.headers.get("content-type", "")
+    if ct.startswith("text/") and "charset=" not in ct.lower():
+        response.headers["content-type"] = ct + "; charset=utf-8"
+    return response
+
+
 @app.get("/")
 def index():
-    return FileResponse(BASE / "static" / "index.html")
+    return FileResponse(BASE / "static" / "index.html", media_type="text/html; charset=utf-8")
 
 
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")

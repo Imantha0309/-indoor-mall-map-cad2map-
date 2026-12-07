@@ -3,94 +3,126 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>CAD to Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2330; --muted: #667085;
-    --line: #e4e7ec; --accent: #2457d6; --danger: #b42318; --ok:#067647;
+    --primary: #2563EB;
+    --bg: #F8FAFC;
+    --surface: #FFFFFF;
+    --text: #0F172A;
+    --muted: #64748B;
+    --border: #E2E8F0;
+    --danger: #DC2626;
+    --ok: #16A34A;
+    --radius: 2px;
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  html, body { height: 100%; margin: 0; font-family: Inter, Geist, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; font-size: 14px; line-height: 1.45; color: var(--text); background: var(--bg); }
   #app { display: grid; grid-template-columns: 360px 1fr; height: calc(100% - 48px); }
-  .topnav { height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: #fff; border-bottom: 1px solid var(--line); }
-  .topnav .brand { font-weight: 700; font-size: 14px; color: var(--ink); margin-right: 10px; }
-  .topnav a { text-decoration: none; font-size: 13px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-radius: 8px; }
-  .topnav a:hover { background: #f5f6f8; color: var(--ink); }
-  .topnav a.active { color: var(--accent); background: #edf3ff; }
-  aside { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 16px; }
-  h1 { font-size: 17px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 14px; font-size: 13px; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 8px; }
-  label { display: block; font-size: 13px; margin: 10px 0 4px; }
-  input[type=text], input[type=number], input[type=file], select {
-    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: #fff;
+  .topnav { height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--border); position:relative; z-index:9999; }
+  .topnav .brand { font-weight: 700; font-size: 14px; color: var(--text); margin-right: 16px; letter-spacing: -.01em; }
+  .topnav a { text-decoration: none; font-size: 13px; font-weight: 600; color: var(--muted); padding: 8px 10px; border-radius: var(--radius); border: 1px solid transparent; }
+  .topnav a:hover { background: #F1F5F9; color: var(--text); }
+  .topnav a.active { color: var(--primary); background: #EFF6FF; border-color: #BFDBFE; }
+  aside { background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto; padding: 24px; }
+  h1 { font-size: 20px; margin: 0 0 4px; line-height: 1.2; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 0 0 16px; font-size: 13px; line-height: 1.5; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 24px 0 8px; font-weight: 700; }
+  label { display: block; font-size: 13px; font-weight: 500; margin: 12px 0 8px; color: var(--text); }
+  input[type="number"], input[type="file"], input[type="text"], select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); font: inherit; background: var(--surface); min-height: 36px; color: var(--text);
   }
+  input[type="file"] { padding: 6px 8px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; min-height: 16px; }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 16px; line-height: 1.5; }
   .hint.ok { color: var(--ok); }
   .hint.err { color: var(--danger); }
-  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 9px 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; width: 100%; margin-top: 14px; font-weight: 600; }
+  button { font: inherit; cursor: pointer; border-radius: var(--radius); padding: 8px 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); min-height: 36px; }
+  button:hover { background: #F8FAFC; }
+  button.primary { background: var(--primary); border-color: var(--primary); color: #fff; width: 100%; margin-top: 16px; font-weight: 600; }
+  button.primary:hover { background: #1D4ED8; }
   button.secondary { width:100%; margin-top:8px; }
-  button.small { padding: 5px 8px; font-size: 12px; }
+  button.small { padding: 6px 10px; font-size: 12px; min-height: 32px; }
   button:disabled { opacity: .55; cursor: default; }
-  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .mode-toggle { display:flex; gap:6px; margin: 8px 0 4px; }
-  .mode-toggle button { flex:1; padding:8px 8px; font-size:12px; font-weight:600; }
-  .mode-toggle button.active { background:#edf3ff; border-color:#b9cffc; color:var(--accent); }
-  details summary { cursor: pointer; font-size: 13px; color: var(--muted); margin-top: 12px; }
-  .status { margin-top: 12px; font-size: 13px; white-space: pre-wrap; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid rgba(37,99,235,.2); outline-offset: 1px; border-color: #93C5FD; }
+  .mode-toggle { display:flex; gap:0; margin: 8px 0 8px; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; }
+  .mode-toggle button { flex:1; padding:8px 8px; font-size:12px; font-weight:600; border:0; border-right:1px solid var(--border); border-radius:0; background:var(--surface); min-height:36px; color:var(--muted); }
+  .mode-toggle button:last-child { border-right:0; }
+  .mode-toggle button:hover { background:#F8FAFC; color:var(--text); }
+  .mode-toggle button.active { background:#EFF6FF; color:var(--primary); }
+  details { margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+  details summary { cursor: pointer; font-size: 13px; color: var(--text); padding: 10px 12px; font-weight: 600; user-select: none; }
+  details[open] summary { border-bottom: 1px solid var(--border); }
+  details .details-body { padding: 0 12px 12px; }
+  .status { margin-top: 16px; font-size: 13px; min-height: 20px; white-space: pre-wrap; color: var(--text); padding: 0; }
   .status.err { color: var(--danger); }
-  .layer { display: grid; grid-template-columns: 20px 14px 1fr auto auto; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; border-bottom: 1px solid #f1f2f4; }
-  .swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
-  .layer .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layers { list-style: none; padding: 0; margin: 0; }
+  .layer { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #F1F5F9; font-size: 13px; }
+  .layer:last-child { border-bottom: 0; }
+  .swatch { width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(15,23,42,.15); flex: 0 0 12px; }
+  .layer-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .layer .count { color: var(--muted); font-size: 12px; }
-  .layer select { width: 92px; padding: 4px 6px; font-size: 11px; }
-  .layer-actions { display: flex; gap: 6px; margin-bottom: 6px; flex-wrap:wrap; }
-  .layer-actions button { padding: 4px 8px; font-size: 12px; }
-  #map { height: 100%; min-height: 320px; background:#f3f1ea; }
-  .leaflet-popup-content { font-size: 13px; }
+  .layer-actions { display: flex; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .layer-actions button { padding: 6px 10px; font-size: 12px; min-height: 32px; }
+  #map { height: 100%; min-height: 320px; background: #EEF2F6; }
+  .map-wrap { position: relative; min-height: 0; }
+  .leaflet-popup-content { font: 13px/1.4 Inter, Geist, system-ui, sans-serif; margin: 10px 12px; }
   .leaflet-popup-content table { border-collapse: collapse; }
   .leaflet-popup-content td { padding: 2px 8px 2px 0; vertical-align: top; }
   .leaflet-popup-content td:first-child { color: var(--muted); }
+  .leaflet-popup-content-wrapper { border-radius: 2px; }
   .cad-text { background: none; border: none; }
-  .cad-text span { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap;
-    line-height: 1; color: #222; text-shadow: 0 0 2px #fff, 0 0 2px #fff; pointer-events: none; }
-  .panel-box { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background:#fafbfc; margin-top:8px; }
+  .cad-text span {
+    display: inline-block; white-space: nowrap; transform-origin: left bottom;
+    line-height: 1; color: #0F172A; text-shadow: 0 0 2px #fff, 0 0 2px #fff; pointer-events: none;
+  }
+  .panel-box { border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; background: var(--surface); margin-top: 8px; }
   .muted { color: var(--muted); font-size: 12px; }
-  .pill { display:inline-block; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#4b57a8; font-size:11px; font-weight:600; }
-  .feature-fields { display:grid; gap:6px; }
-  .feature-fields .row { grid-template-columns: 1fr 1fr; }
-  .divider { height:1px; background:var(--line); margin:14px 0; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:2px; background:#EFF6FF; color:var(--primary); font-size:11px; font-weight:600; border:1px solid #BFDBFE; }
+  .small { font-size: 12px; padding: 4px 8px; }
+  .row.gap { row-gap: 8px; }
+  .divider { height:1px; background:var(--border); margin:24px 0; }
   .inline-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   .inline-actions button { flex:1; }
-  .floor-list { display:flex; flex-direction:column; gap:6px; margin-top:8px; }
-  .floor-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; font-size:12px; }
-  .danger-link { color: var(--danger); background:none; border:0; padding:0; font-size:12px; cursor:pointer; }
-  @media (max-width: 900px) {
-    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; min-height: calc(100% - 48px); }
-    aside { max-height: none; border-right: 0; border-bottom: 1px solid var(--line); }
-    #map { min-height: 52vh; }
+  .floor-list { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+  .floor-item { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:10px 12px; border:1px solid var(--border); border-radius:var(--radius); background:var(--surface); font-size:12px; }
+  .danger-link { color: var(--danger); background:none; border:0; padding:0; font-size:12px; cursor:pointer; min-height:auto; }
+  .danger-link:hover { background:none; text-decoration:underline; }
+  .section-note { margin-top:8px; }
+  .tool-active { outline:2px solid var(--primary); background:#EFF6FF; }
+  /* Section grouping */
+  .section-block { padding: 0; margin: 0; }
+  .section-block + .section-block { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 0; }
+  .map-toolbar { position:absolute; top:16px; right:16px; z-index:1000; display:flex; gap:8px; }
+  .map-toolbar button { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:none; min-height:32px; }
+  /* Leaflet controls sharper */
+  .leaflet-control-zoom a { border-radius: 2px !important; }
+  .leaflet-bar { border-radius: 2px !important; box-shadow: none !important; border: 1px solid var(--border) !important; }
+  .leaflet-bar a { border-bottom: 1px solid var(--border) !important; }
+  @media (max-width: 800px) {
+    #app { grid-template-columns: 1fr; height: auto; }
+    aside { max-height: none; border-right: 0; border-bottom: 1px solid var(--border); padding: 16px; }
+    #map { min-height: 60vh; }
   }
 </style>
 </head>
 <body>
 <nav class="topnav">
-  <span class="brand">cad2map</span>
+  <span class="brand">cad<span style="color:#4f46e5">2map</span></span>
   <a href="/static/index.html?review=1" class="active">CAD to Map</a>
-  <a href="/static/mall.html">Mall Directory</a>
+  <a href="/static/mall.html" onclick="if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey){window.location.href=this.href;return false;}">Mall Directory</a>
 </nav>
 <div id="app">
   <aside>
     <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;">
       <div>
         <h1 style="margin:0">CAD to Map</h1>
-        <p class="sub" style="margin:4px 0 0">Upload a DXF/DWG, place it, tag stores/facilities, then build an interactive mall directory.</p>
+        <p class="sub" style="margin:4px 0 0">Upload a plan file, place it, tag stores/facilities, then build an interactive mall directory.</p>
       </div>
     </div>
-    <div class="panel-box" style="margin-bottom:10px">
+    <div class="panel-box" style="margin-bottom:16px">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <input id="projectName" type="text" placeholder="Project name" style="flex:1;min-width:140px">
         <button type="button" id="saveProjectBtn" class="small">Save project</button>
@@ -107,8 +139,8 @@
     <div class="muted" id="modeHint">Default for schematic mall plans. No basemap, no EPSG required.</div>
 
     <form id="form">
-      <label for="file">Drawing file (DXF/DWG)</label>
-      <input id="file" type="file" accept=".dxf,.dwg" required>
+      <label for="file">Drawing file</label>
+      <input id="file" type="file" accept=".dxf,.dwg,.geojson,.json,.zip,.gpkg,.kml,.svg,.dgn,.ifc,.pdf" required>
 
       <div class="row">
         <div>
@@ -120,7 +152,7 @@
           <input id="scale" type="number" step="any" value="1" min="0.0000001">
         </div>
       </div>
-      <div class="hint">Scale converts drawing units to output units. Use 0.001 for mmâ†’m, or use "Set scale from 2 points".</div>
+      <div class="hint">Scale converts drawing units to output units. Use 0.001 for mm to m, or use "Set scale from 2 points".</div>
 
       <div id="epsgBlock" style="display:none">
         <label for="epsg">Drawing coordinate system (EPSG)</label>
@@ -149,8 +181,20 @@
     </form>
     <div id="status" class="status" role="status" aria-live="polite"></div>
 
+    <details id="traceBox" style="margin-top:12px">
+      <summary style="cursor:pointer;font-weight:700">Trace plan (scanned PDF / image)</summary>
+      <div class="hint" style="margin-top:8px">Load an image, then use "Draw store polygon" / "Place facility" to trace over it. Name stores in the properties panel.</div>
+      <label for="traceImage">Background image (PNG/JPG)</label>
+      <input id="traceImage" type="file" accept="image/png,image/jpeg,image/webp">
+      <div class="inline-actions" style="margin-top:8px">
+        <button type="button" id="clearTraceImageBtn" class="small">Clear image</button>
+        <button type="button" id="aiTraceBtn" class="small">Suggest outlines (AI, optional)</button>
+      </div>
+      <div id="aiTraceStatus" class="muted" style="margin-top:6px"></div>
+    </details>
+
     <div id="results" hidden>
-      <div id="storePicker" class="panel-box" style="display:none;margin-top:12px;border-color:#f0d9a8;background:#fffaf0">
+      <div id="storePicker" class="panel-box" style="display:none;margin-top:16px">
         <div style="font-weight:700;margin-bottom:4px">Select store layer</div>
         <div class="muted" style="margin-bottom:8px">No stores were auto-detected. Choose one or more layers that contain store units, then rebuild.</div>
         <div id="storePickerList"></div>
@@ -161,12 +205,19 @@
         <div id="aiSuggestStatus" class="muted" style="margin-top:6px"></div>
       </div>
       <h2>Layers</h2>
+      <div id="wallPicker" class="panel-box" style="display:none;margin-top:16px">
+        <div style="font-weight:700;margin-bottom:6px">Background layers (walls)</div>
+        <div class="muted" style="margin-bottom:8px">Choose layers to keep as faint wall/background lines in the directory view. Leave unchecked to hide CAD clutter.</div>
+        <div id="wallPickerList"></div>
+      </div>
+
       <div class="layer-actions">
         <button type="button" id="allOn">All on</button>
         <button type="button" id="allOff">All off</button>
         <button type="button" id="detectStores">Auto-detect stores</button>
       </div>
       <div class="muted" style="margin-bottom:6px">Bulk-tag a layer, then click shapes to fine-tune.</div>
+      <div id="layerWarnings" class="muted" style="display:none;margin:8px 0;padding:8px 10px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;font-size:12px"></div>
       <div id="layers"></div>
 
       <h2>Selected shape</h2>
@@ -246,6 +297,7 @@
 <script src="/static/index.app.js"></script>
 </body>
 </html>
+
 
 
 

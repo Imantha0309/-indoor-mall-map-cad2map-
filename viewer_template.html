@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mall Navigator</title>
+<style>
+:root{
+  --ink:#1d1a2b; --muted:#6b6880; --line:#e6e4f0; --bg:#f5f4fa; --card:#ffffff;
+  --accent:#6d4aff; --accent-soft:#e9e3ff; --store:#e3dcff; --store-line:#6d4aff;
+  --walk:#f6f0dc; --atrium:#cfe8d6; --route:#1d6bf3; --danger:#e5484d; --panel:#2a1b4a; --panel-2:#3a2766;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+button,input,select{font:inherit}
+button{cursor:pointer}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr);height:100vh}
+.topbar{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line);position:relative;z-index:5}
+.brand h1{font-size:17px;margin:0;line-height:1.2}
+.brand p{margin:0;color:var(--muted);font-size:12px}
+.search{position:relative;flex:1;max-width:440px}
+.search input{width:100%;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.results{position:absolute;left:0;right:0;top:calc(100% + 6px);background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px rgba(40,20,90,.15);max-height:320px;overflow:auto;z-index:20}
+.results button{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;border:0;background:none;padding:9px 12px}
+.results button:hover,.results button:focus-visible{background:var(--accent-soft);outline:none}
+.results small{color:var(--muted)}
+.floors{grid-column:1;grid-row:2;background:var(--panel);color:#fff;padding:16px 12px;overflow:auto}
+.floors h2{font-size:14px;margin:0 4px 12px;letter-spacing:.02em}
+.floor{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 10px;padding:8px;border:1px solid transparent;border-radius:14px;background:var(--panel-2);color:#fff;text-align:left;position:relative}
+.floor[aria-current=true]{border-color:#b9a4ff;box-shadow:0 0 0 3px rgba(150,120,255,.35),0 8px 24px rgba(120,80,255,.35)}
+.thumb{width:78px;height:54px;flex:none;display:grid;place-items:center;overflow:hidden}
+.thumb svg{width:70px;height:48px;transform:rotateX(58deg) rotateZ(-42deg) scale(.9);filter:drop-shadow(3px 5px 3px rgba(0,0,0,.35))}
+.floor b{display:block;font-size:13px}
+.floor span.sub{display:block;font-size:11px;color:#cdc2f5;line-height:1.25}
+.dot{margin-left:auto;width:14px;height:14px;border-radius:50%;border:2px solid #cdc2f5;flex:none}
+.floor[aria-current=true] .dot{background:#b9a4ff;box-shadow:inset 0 0 0 2px var(--panel-2)}
+.badge{position:absolute;top:6px;right:8px;font-size:10px;background:var(--route);color:#fff;border-radius:99px;padding:1px 7px}
+.mapwrap{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;padding:12px}
+.mapcard{position:absolute;inset:12px;background:#fff;border-radius:18px;border:1px solid var(--line);overflow:hidden}
+#map{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none;display:block}
+#map.picking{cursor:crosshair}
+.maphead{position:absolute;left:16px;top:14px;z-index:3;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px 12px;pointer-events:none}
+.maphead b{font-size:16px}.maphead small{display:block;color:var(--muted)}
+.zoom{position:absolute;right:14px;top:14px;z-index:3;display:flex;flex-direction:column;gap:6px}
+.zoom button,.btn{border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 12px;color:var(--ink)}
+.zoom button{width:38px;height:38px;padding:0;font-size:18px}
+.btn:hover,.zoom button:hover{background:var(--accent-soft)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn.primary:hover{background:#5b3ae6}
+.btn.danger{color:var(--danger);border-color:#f3c3c5}
+.hint{position:absolute;left:16px;bottom:14px;z-index:3;background:#fff;border:1px solid var(--line);border-radius:10px;padding:5px 10px;color:var(--muted);font-size:12px}
+.toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:4;background:var(--ink);color:#fff;border-radius:10px;padding:7px 14px;font-size:13px}
+.details{grid-column:3;grid-row:2;background:#fff;border-left:1px solid var(--line);overflow:auto;padding:18px;min-width:0}
+.sec{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.label{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.details h3{margin:2px 0 0;font-size:22px;line-height:1.2}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.kv div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.kv b{display:block}
+.empty{text-align:center;color:var(--muted);padding:26px 8px}
+.empty .ico{width:54px;height:54px;border-radius:14px;background:var(--bg);display:grid;place-items:center;margin:0 auto 10px;font-size:24px}
+ol.steps{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+ol.steps li button{width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px 10px;display:flex;gap:10px;align-items:flex-start}
+ol.steps li button[aria-current=true]{border-color:var(--accent);background:var(--accent-soft)}
+.ic{width:22px;height:22px;border-radius:7px;background:var(--bg);flex:none;display:grid;place-items:center;font-size:12px}
+.err{background:#fdeceb;color:#8a1c1c;border-radius:10px;padding:9px 11px}
+label.chk{display:flex;gap:8px;align-items:center}
+.route-line{fill:none;stroke:var(--route);stroke-width:1.1;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:2.4 1.6;animation:dash 1s linear infinite}
+.route-under{fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+@keyframes dash{to{stroke-dashoffset:-4}}
+@media (prefers-reduced-motion:reduce){.route-line{animation:none}}
+.store{cursor:pointer}.store:hover rect{fill:#d3c7ff}
+.store.dim{opacity:.25}
+@media (max-width:900px){
+  .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 56vh auto;height:auto;min-height:100vh}
+  .topbar{flex-wrap:wrap}
+  .floors{grid-column:1;grid-row:2;display:flex;gap:8px;overflow-x:auto;padding:8px 12px}
+  .floors h2{display:none}
+  .floor{flex:none;width:auto;margin:0;padding:6px 10px}.thumb{display:none}
+  .mapwrap{grid-column:1;grid-row:3}
+  .details{grid-column:1;grid-row:4;border-left:0;border-top:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><h1>Mall Navigator</h1><p>Sample data: placeholder stores</p></div>
+    <div class="search">
+      <input id="q" type="search" placeholder="Search stores, units..." autocomplete="off" aria-label="Search stores">
+      <div id="results" class="results" hidden></div>
+    </div>
+  </header>
+  <nav class="floors" id="floors" aria-label="Mall floors"></nav>
+  <main class="mapwrap">
+    <div class="mapcard">
+      <div class="maphead"><b id="mh1"></b><small id="mh2"></small></div>
+      <div class="zoom">
+        <button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button>
+        <button id="zfit" aria-label="Fit to screen" title="Fit">&#9635;</button>
+      </div>
+      <svg id="map" role="img" aria-label="Floor plan"></svg>
+      <div class="hint" id="hint">Scroll to zoom &middot; drag to pan &middot; click a store</div>
+      <div class="toast" id="toast" hidden></div>
+    </div>
+  </main>
+  <aside class="details" id="details"></aside>
+</div>
+
+<script>/*__ROUTING__*/</script>
+<script>
+const MODEL = /*__MODEL__*/;
+</script>
+<script>
+(function () {
+  const model = MODEL, router = MallRouting.createRouter(model);
+  const FL = model.floors, W = 120, H = 80;
+  const SY = y => H - y;                       // DXF y is up, SVG y is down
+  const $ = id => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const state = { floor: 1, selected: null, start: { floor: 1, entrance: true }, picking: false, avoidStairs: false,
+                  blocked: new Set(), route: null, step: 0, view: null, query: '', connSel: null };
+  try { const s = JSON.parse(localStorage.getItem('mallnav') || '{}'); if (s.blocked) state.blocked = new Set(s.blocked); if (s.start) state.start = s.start; } catch (e) {}
+  const save = () => { try { localStorage.setItem('mallnav', JSON.stringify({ blocked: [...state.blocked], start: state.start })); } catch (e) {} };
+  const floorOf = id => FL.find(f => f.id === id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const centroid = p => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
+  const bbox = p => { const xs = p.map(q => q[0]), ys = p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  const pts = (poly) => poly.map(p => p[0] + ',' + SY(p[1])).join(' ');
+  function pip(x, y, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
+
+  /* ---------- glyphs (drawn in a 0..10 box) ---------- */
+  const GLYPH = {
+    stairs: '<path d="M2 8h2.2V6h2.2V4h2.2V2" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    escalator: '<path d="M2 8l6-6M5.2 2H8v2.8" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    lift: '<rect x="2" y="1.8" width="6" height="6.4" rx=".8" fill="none" stroke="#fff" stroke-width=".9"/><path d="M5 2.6l1.3 1.7H3.7zM5 7.4L3.7 5.7h2.6z" fill="#fff"/>',
+    wc: '<circle cx="3.6" cy="2.6" r=".9" fill="#fff"/><circle cx="6.8" cy="2.6" r=".9" fill="#fff"/><path d="M2.8 4h1.6v3.6H3.9V9H3.3V7.6H2.8zM6 4h1.6l.6 3.6h-.5V9h-.5V7.6H6z" fill="#fff"/>',
+    entrance: '<path d="M2.5 5h5M5.5 2.8L7.7 5 5.5 7.2" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    shop: '<path d="M2 4l.8-2h4.4L8 4v.6H2zM2.6 5v3h4.8V5" fill="none" stroke="#6d4aff" stroke-width=".7" stroke-linejoin="round"/>'
+  };
+  const FCOLOR = { stairs: '#5b5870', escalator: '#2f2a45', lift: '#2f2a45', wc: '#1f6fd9', entrance: '#6b6880' };
+  function icon(type, x, y, size, extra) {
+    const s = size / 10;
+    return `<g transform="translate(${x - size / 2},${SY(y) - size / 2}) scale(${s})" ${extra || ''}><rect width="10" height="10" rx="2.4" fill="${FCOLOR[type]}"/>${GLYPH[type]}</g>`;
+  }
+
+  /* ---------- floors panel ---------- */
+  function thumbSVG(f) {
+    return `<svg viewBox="-2 -2 124 84" aria-hidden="true"><rect x="0" y="0" width="120" height="80" fill="#f6f0dc" stroke="#cfc6a8" stroke-width="1.5"/>` +
+      f.voids.map(v => `<polygon points="${pts(v)}" fill="#cfe8d6"/>`).join('') +
+      f.stores.map(s => `<polygon points="${pts(s.polygon)}" fill="#cbbdff" stroke="#6d4aff" stroke-width="1"/>`).join('') + '</svg>';
+  }
+  function renderFloors() {
+    const touched = new Set(state.route && state.route.ok ? state.route.legs.map(l => l.floor) : []);
+    $('floors').innerHTML = '<h2>Mall Floors</h2>' + [...FL].reverse().map(f =>
+      `<button class="floor" data-f="${f.id}" aria-current="${f.id === state.floor}">
+         <span class="thumb">${thumbSVG(f)}</span>
+         <span><b>${esc(f.label)}</b><span class="sub">${esc(f.subtitle || '')}</span></span>
+         <span class="dot"></span>${touched.has(f.id) ? '<span class="badge">route</span>' : ''}</button>`).join('');
+    $('floors').querySelectorAll('.floor').forEach(b => b.onclick = () => setFloor(+b.dataset.f));
+  }
+
+  /* ---------- map ---------- */
+  const svg = $('map');
+  function fit() { state.view = { x: -8, y: -8, w: W + 16, h: H + 16 }; applyView(); }
+  function applyView() { const v = state.view; svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); }
+  function zoom(k, cx, cy) {
+    const v = state.view, r = svg.getBoundingClientRect();
+    const px = cx == null ? v.x + v.w / 2 : v.x + (cx - r.left) / r.width * v.w, py = cy == null ? v.y + v.h / 2 : v.y + (cy - r.top) / r.height * v.h;
+    const nw = Math.min(W * 2, Math.max(14, v.w * k)), s = nw / v.w;
+    state.view = { x: px - (px - v.x) * s, y: py - (py - v.y) * s, w: nw, h: v.h * s }; applyView();
+  }
+  function chevrons(points) {
+    let out = '', acc = 0; const gap = 7;
+    for (let i = 1; i < points.length; i++) {
+      const [x0, y0] = points[i - 1], [x1, y1] = points[i]; const L = Math.hypot(x1 - x0, y1 - y0), ang = Math.atan2(SY(y1) - SY(y0), x1 - x0) * 180 / Math.PI;
+      let d = gap - acc; while (d < L) { const t = d / L, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+        out += `<path d="M-.7 -.7L.7 0L-.7 .7" transform="translate(${x},${SY(y)}) rotate(${ang})" fill="none" stroke="#fff" stroke-width=".45" stroke-linecap="round" stroke-linejoin="round"/>`; d += gap; }
+      acc = (acc + L) % gap;
+    }
+    return out;
+  }
+  function renderMap() {
+    const f = floorOf(state.floor), q = state.query.trim().toLowerCase();
+    let h = `<rect x="-60" y="-60" width="240" height="200" fill="#f8f8fc"/>
+      <rect x="-1" y="-1" width="${W + 2}" height="${H + 2}" rx="3" fill="#fff" stroke="#c9c4de" stroke-width=".6"/>
+      <rect x="0" y="0" width="${W}" height="${H}" rx="2.4" fill="#f6f0dc" stroke="#b9b29a" stroke-width=".5"/>`;
+    f.voids.forEach(v => { h += `<polygon points="${pts(v)}" fill="#cfe8d6" stroke="#9bc7a8" stroke-width=".4"/>`; });
+    f.stores.forEach(s => {
+      const [x0, y0, x1, y1] = bbox(s.polygon), w = x1 - x0, cx = (x0 + x1) / 2, cy = SY((y0 + y1) / 2);
+      const sel = state.selected && state.selected.floor === f.id && state.selected.id === s.id;
+      const dest = state.route && state.route.ok && sel;
+      const dim = q && !(s.name.toLowerCase().includes(q) || (s.code || '').toLowerCase().includes(q));
+      const fs = Math.min(1.55, (w - 1.2) / (s.name.length * 0.62));
+      h += `<g class="store${dim ? ' dim' : ''}" data-id="${s.id}">
+        <polygon points="${pts(s.polygon)}" fill="${sel ? '#7b5cff' : '#e3dcff'}" stroke="${sel ? '#4b2fd4' : '#6d4aff'}" stroke-width="${sel ? .7 : .35}"/>
+        <g transform="translate(${cx - 1.7},${cy - 5.1}) scale(.34)" opacity="${sel ? 1 : .9}">${sel ? GLYPH.shop.replace(/#6d4aff/g, '#fff') : GLYPH.shop}</g>
+        <text x="${cx}" y="${cy - .2}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${sel ? '#fff' : '#1d1a2b'}">${esc(s.name)}</text>
+        <text x="${cx}" y="${cy + 1.7}" text-anchor="middle" font-size="1.05" fill="${sel ? '#e6deff' : '#6d4aff'}">${esc(s.code || '')}</text></g>`;
+    });
+    (f.wc || []).forEach(c => { h += icon('wc', c.x, c.y, 3.6); });
+    if (f.entrance) h += icon('entrance', f.entrance.x, f.entrance.y, 3.6);
+    f.connectors.forEach(c => {
+      const bl = state.blocked.has(f.id + '|' + c.id) || state.blocked.has(c.id), sel = state.connSel && state.connSel.id === c.id && state.connSel.floor === f.id;
+      h += `<g class="conn" data-id="${c.id}" style="cursor:pointer">${icon(c.type, c.x, c.y, 3.8)}${sel ? `<circle cx="${c.x}" cy="${SY(c.y)}" r="3" fill="none" stroke="#6d4aff" stroke-width=".4"/>` : ''}
+        <text x="${c.x}" y="${SY(c.y) + 3.9}" text-anchor="middle" font-size=".95" fill="#4a4660">${esc(c.id.replace(/_/g, ' '))}</text>`;
+      if (bl) h += `<circle cx="${c.x}" cy="${SY(c.y)}" r="2" fill="#e5484d" stroke="#fff" stroke-width=".3"/><path d="M${c.x - .8} ${SY(c.y) - .8}l1.6 1.6m0 -1.6l-1.6 1.6" stroke="#fff" stroke-width=".4" stroke-linecap="round"/>
+        <rect x="${c.x - 6}" y="${SY(c.y) - 7}" width="12" height="2.6" rx="1.3" fill="#e5484d"/><text x="${c.x}" y="${SY(c.y) - 5.2}" text-anchor="middle" font-size="1.05" fill="#fff" font-weight="700">Maintenance</text>`;
+      h += '</g>';
+    });
+    if (state.route && state.route.ok) state.route.legs.filter(l => l.floor === f.id).forEach(l => {
+      const d = 'M' + l.points.map(p => p[0] + ' ' + SY(p[1])).join('L');
+      h += `<path class="route-under" d="${d}"/><path class="route-line" d="${d}"/>${chevrons(l.points)}`;
+    });
+    if (state.selected && state.selected.floor === f.id && state.route && state.route.ok) {
+      const s = f.stores.find(x => x.id === state.selected.id); if (s) { const [cx] = centroid(s.polygon), top = bbox(s.polygon)[3];
+        h += `<g transform="translate(${cx},${SY(top) - 1.6})"><path d="M0 4.2C-2.6 1.2-2.6-2 0-2s2.6 3.2 0 6.2z" fill="#e5484d" stroke="#fff" stroke-width=".35" transform="translate(0,-.4) scale(1.3)"/><circle cy="-1.2" r=".9" fill="#fff"/></g>`; }
+    }
+    // start marker
+    const st = state.start; let sp = null;
+    if (st.floor === f.id) {
+      if (st.entrance && f.entrance) sp = [f.entrance.x, f.entrance.y];
+      else if (st.storeId) { const s = f.stores.find(x => x.id === st.storeId); if (s) sp = centroid(s.polygon); }
+      else if (st.x != null) sp = [st.x, st.y];
+    }
+    if (sp) h += `<g transform="translate(${sp[0]},${SY(sp[1])})"><circle r="1.9" fill="#1d6bf3" fill-opacity=".22"/><circle r="1" fill="#1d6bf3" stroke="#fff" stroke-width=".35"/>
+      <rect x="-5" y="-5.3" width="10" height="2.6" rx="1.3" fill="#1d6bf3"/><text y="-3.45" text-anchor="middle" font-size="1.15" fill="#fff" font-weight="700">You are here</text></g>`;
+    svg.innerHTML = h;
+    svg.querySelectorAll('.store').forEach(g => g.onclick = e => { if (state.dragMoved) return; if (state.picking) return; selectStore(f.id, g.dataset.id); });
+    svg.querySelectorAll('.conn').forEach(g => g.onclick = e => { if (state.dragMoved) return; e.stopPropagation(); state.connSel = { floor: f.id, id: g.dataset.id }; state.selected = null; renderAll(); });
+    $('mh1').textContent = f.label; $('mh2').textContent = f.subtitle || '';
+    svg.classList.toggle('picking', state.picking);
+    $('hint').textContent = state.picking ? 'Click anywhere on this floor to set your location (Esc to cancel)' : 'Scroll to zoom · drag to pan · click a store';
+  }
+
+  /* pan / zoom / pick */
+  let drag = null;
+  svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, v: { ...state.view } }; state.dragMoved = false; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => {
+    if (!drag) return; const r = svg.getBoundingClientRect(), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) state.dragMoved = true;
+    if (state.dragMoved) { const sc = Math.max(drag.v.w / r.width, drag.v.h / r.height); state.view = { ...drag.v, x: drag.v.x - dx * sc, y: drag.v.y - dy * sc }; applyView(); }
+  });
+  svg.addEventListener('pointerup', e => {
+    const wasDrag = state.dragMoved; drag = null;
+    if (state.picking && !wasDrag) {
+      const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+      setStart(p.x, H - p.y);
+    }
+    setTimeout(() => state.dragMoved = false, 0);
+  });
+  svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
+  $('zin').onclick = () => zoom(1 / 1.25); $('zout').onclick = () => zoom(1.25); $('zfit').onclick = fit;
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && state.picking) { state.picking = false; renderAll(); } });
+
+  /* ---------- actions ---------- */
+  function setFloor(id) { state.floor = id; renderAll(); fit(); }
+  function selectStore(fid, id) { state.selected = { floor: fid, id }; state.connSel = null; state.route = null; state.floor = fid; renderAll(); }
+  function setStart(x, y) {
+    const f = floorOf(state.floor); const hit = f.stores.find(s => pip(x, y, s.polygon));
+    state.start = hit ? { floor: f.id, storeId: hit.id } : { floor: f.id, x, y };
+    state.picking = false; save(); toast('Location set on ' + f.label); if (state.route) doRoute(); else renderAll();
+  }
+  function doRoute() {
+    if (!state.selected) return;
+    const res = router.route({ from: state.start, to: { floor: state.selected.floor, storeId: state.selected.id }, avoidStairs: state.avoidStairs, blocked: [...state.blocked] });
+    state.route = res; state.step = 0;
+    if (res.ok) { const s = res.steps[0]; if (s) state.floor = s.floor; fit(); }
+    renderAll();
+  }
+  function goStep(i) { const r = state.route; if (!r || !r.ok) return; state.step = Math.max(0, Math.min(r.steps.length - 1, i)); const s = r.steps[state.step]; state.floor = s.floor; renderAll(); fit(); }
+  const TYPE_IC = { start: '●', walk: '→', vertical: '⇅', arrive: '⚑' };
+
+  /* ---------- details panel ---------- */
+  function renderDetails() {
+    const d = $('details'), sf = floorOf(state.start.floor);
+    let locText = state.start.entrance ? `Entrance, ${sf.label}` : state.start.storeId ? `At ${sf.stores.find(s => s.id === state.start.storeId).name}, ${sf.label}` : `Point on ${sf.label}`;
+    let h = `<div class="sec"><div class="label">Your location</div><div class="row" style="justify-content:space-between;margin-top:4px">
+      <b>${esc(locText)}</b><button class="btn" id="setLoc">${state.picking ? 'Click the map…' : 'Set my location'}</button></div>
+      ${state.start.entrance ? '' : '<button class="btn" id="useEnt" style="margin-top:8px">Use entrance</button>'}</div>`;
+    const sel = state.selected && floorOf(state.selected.floor).stores.find(s => s.id === state.selected.id);
+    if (state.connSel) {
+      const f = floorOf(state.connSel.floor), c = f.connectors.find(x => x.id === state.connSel.id);
+      const bl = state.blocked.has(f.id + '|' + c.id);
+      h += `<div class="label">Connector</div><h3>${esc(c.type[0].toUpperCase() + c.type.slice(1))} ${esc(c.id.replace(/^[A-Z]+_/, ''))}</h3>
+        <p style="color:var(--muted)">${esc(f.label)}. Same ID on other floors is the same shaft.</p>
+        <button class="btn ${bl ? '' : 'danger'}" id="blk">${bl ? 'Reopen this path' : 'Block for maintenance'}</button>`;
+    } else if (sel) {
+      const f = floorOf(state.selected.floor);
+      h += `<div class="label">Store details</div><h3>${esc(sel.name)}</h3>
+        <div class="kv"><div><span class="label">Unit</span><b>${esc(sel.code || '-')}</b></div><div><span class="label">Level</span><b>${esc(f.label)}</b></div>
+        <div><span class="label">Opening hours</span><b>10:00 - 22:00</b></div><div><span class="label">Floor theme</span><b>${esc(f.subtitle || '-')}</b></div></div>
+        <label class="chk" style="margin-bottom:10px"><input type="checkbox" id="avoid" ${state.avoidStairs ? 'checked' : ''}> Avoid stairs (step-free)</label>
+        <div class="row"><button class="btn primary" id="go">Get directions</button><button class="btn" id="clear">Clear</button></div>`;
+      if (state.route && !state.route.ok) h += `<p class="err" style="margin-top:12px">${esc(state.route.reason)}</p>`;
+      if (state.route && state.route.ok) {
+        h += `<div class="sec" style="margin-top:14px;border:0"><div class="label">Route &middot; ${state.route.steps.length} steps</div><ol class="steps">` +
+          state.route.steps.map((s, i) => `<li><button data-i="${i}" aria-current="${i === state.step}"><span class="ic">${TYPE_IC[s.type]}</span><span>${esc(s.text)}<br><small style="color:var(--muted)">${esc(floorOf(s.floor).label)}</small></span></button></li>`).join('') +
+          `</ol><div class="row" style="margin-top:10px"><button class="btn" id="prev">Previous</button><button class="btn primary" id="next">Next step</button></div></div>`;
+      }
+    } else {
+      h += `<div class="empty"><div class="ico">⌂</div><b>Select a store</b><p>Click a shop on the map, or search above, then press Get directions. Click a stairs, lift or escalator icon to close it for maintenance.</p></div>`;
+    }
+    d.innerHTML = h;
+    const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+    on('setLoc', () => { state.picking = !state.picking; renderAll(); });
+    on('useEnt', () => { state.start = { floor: 1, entrance: true }; save(); if (state.route) doRoute(); else renderAll(); });
+    on('go', doRoute); on('clear', () => { state.selected = null; state.route = null; renderAll(); });
+    on('prev', () => goStep(state.step - 1)); on('next', () => goStep(state.step + 1));
+    on('blk', () => { const k = state.connSel.floor + '|' + state.connSel.id; state.blocked.has(k) ? state.blocked.delete(k) : state.blocked.add(k); save(); renderAll(); if (state.selected && state.route) doRoute(); });
+    const av = $('avoid'); if (av) av.onchange = () => { state.avoidStairs = av.checked; if (state.route) doRoute(); };
+    d.querySelectorAll('ol.steps button').forEach(b => b.onclick = () => goStep(+b.dataset.i));
+  }
+
+  /* ---------- search ---------- */
+  const q = $('q'), box = $('results');
+  q.addEventListener('input', () => {
+    state.query = q.value; const t = q.value.trim().toLowerCase();
+    if (!t) { box.hidden = true; renderMap(); return; }
+    const hits = []; FL.forEach(f => f.stores.forEach(s => { if (s.name.toLowerCase().includes(t) || (s.code || '').toLowerCase().includes(t)) hits.push([f, s]); }));
+    box.innerHTML = hits.length ? hits.slice(0, 12).map(([f, s]) => `<button data-f="${f.id}" data-s="${s.id}"><span>${esc(s.name)}</span><small>${esc(s.code || '')} &middot; ${esc(f.label)}</small></button>`).join('') : '<div class="empty" style="padding:12px">No match</div>';
+    box.hidden = false; box.querySelectorAll('button').forEach(b => b.onclick = () => { box.hidden = true; q.value = ''; state.query = ''; selectStore(+b.dataset.f, b.dataset.s); fit(); });
+    renderMap();
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.search')) box.hidden = true; });
+
+  function renderAll() { renderFloors(); renderMap(); renderDetails(); }
+  window.addEventListener('resize', () => applyView());
+  fit(); renderAll();
+  window.__mall = { state, router, selectStore, doRoute, setFloor };
+})();
+</script>
+</body>
+</html>

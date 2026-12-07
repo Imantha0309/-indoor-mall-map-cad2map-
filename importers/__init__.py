@@ -8,11 +8,25 @@ from __future__ import annotations
 from pathlib import Path
 
 from .cad import ConversionError, convert as convert_cad
+from .gis import convert as convert_gis
+from .svg import convert as convert_svg
+from .dgn import convert as convert_dgn
+from .pdf import convert as convert_pdf
+from .ifc import convert as convert_ifc
 
 # Registry: file extension -> importer convert() callable
 IMPORTERS = {
     ".dxf": convert_cad,
     ".dwg": convert_cad,
+    ".geojson": convert_gis,
+    ".json": convert_gis,
+    ".zip": convert_gis,
+    ".gpkg": convert_gis,
+    ".kml": convert_gis,
+    ".svg": convert_svg,
+    ".dgn": convert_dgn,
+    ".pdf": convert_pdf,
+    ".ifc": convert_ifc,
 }
 
 

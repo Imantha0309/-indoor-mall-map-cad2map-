@@ -1,1633 +1,588 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mall Directory - Interactive Floor Plan</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root{
-      --bg:#ffffff;
-      --ink:#1f2430;
-      --muted:#6b7280;
-      --line:#d9dde5;
-      --panel:#ffffff;
-      --cream:#F5EDD8;
-      --store:#E6DEFA;
-      --store-selected:#D3C4F7;
-      --indigo:#4B3FA8;
-      --blue:#2F80ED;
-      --purple:#6D5BD0;
-      --shadow:0 8px 24px rgba(31,36,48,.10);
-      --shadow-soft:0 4px 12px rgba(31,36,48,.10);
-      --radius:14px;
-    }
-    *{box-sizing:border-box}
-    html,body{height:100%;margin:0}
-    body{
-      font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-      color:var(--ink);
-      background:#fbfaf7;
-      overflow:hidden;
-    }
-    button,input,select{font:inherit;color:inherit}
-    button{cursor:pointer}
-    .app{display:flex;flex-direction:column;height:calc(100% - 44px)}
-    .topnav{height:44px;display:flex;align-items:center;gap:8px;padding:0 16px;background:#fff;border-bottom:1px solid #eceef2;}
-    .topnav .brand{font-weight:700;font-size:14px;color:#1f2430;margin-right:10px}
-    .topnav a{text-decoration:none;font-size:13px;font-weight:600;color:#6b7280;padding:7px 10px;border-radius:8px}
-    .topnav a:hover{background:#f5f6f8;color:#1f2430}
-    .topnav a.active{color:#4B3FA8;background:#f3effc}
-    .topbar{
-      display:flex;gap:12px;align-items:center;flex-wrap:wrap;
-      padding:14px 18px;background:#fff;border-bottom:1px solid #eceef2;
-      z-index:20;
-    }
-    .brand{margin-right:8px;min-width:170px}
-    .brand h1{margin:0;font-size:20px;line-height:1.1;letter-spacing:-.01em}
-    .brand p{margin:4px 0 0;font-size:12px;color:var(--muted)}
-    .search-wrap{
-      position:relative;flex:1 1 260px;max-width:420px;min-width:200px;
-    }
-    .search-wrap svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#8a93a3}
-    .search{
-      width:100%;padding:10px 12px 10px 38px;border:1px solid var(--line);border-radius:10px;
-      background:#fff;outline:none;transition:border-color .15s, box-shadow .15s;
-    }
-    .search:focus{border-color:#b9c8f3;box-shadow:0 0 0 3px rgba(47,128,237,.10)}
-    .filters{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-    .chip{
-      padding:8px 12px;border:1px solid #dfe3ea;border-radius:999px;background:#fff;
-      font-size:13px;font-weight:500;color:#4b5565;transition:all .15s;
-    }
-    .chip:hover{border-color:#cfd6e2;background:#fafafb}
-    .chip.active{background:#eef2ff;border-color:#bfcaf5;color:#3f3a8f}
-    .spacer{flex:1}
-    .floor-switcher{display:flex;gap:6px;align-items:center;background:#f5f6f8;padding:4px;border-radius:10px;border:1px solid #eceef2}
-    .floor-btn{
-      min-width:44px;padding:8px 10px;border:0;border-radius:8px;background:transparent;
-      font-size:13px;font-weight:600;color:#5b6472;
-    }
-    .floor-btn:hover{background:#eceff4}
-    .floor-btn.active{background:#fff;color:var(--indigo);box-shadow:0 1px 3px rgba(0,0,0,.08)}
-    .toolbar-actions{display:flex;gap:8px;align-items:center}
-    .tool-btn{
-      padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;
-      font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:8px;
-    }
-    .tool-btn:hover{background:#fafafb}
-    .tool-btn.active{background:#edf4ff;border-color:#9ec0ff;color:#1f63d1}
-    .workspace{display:flex;flex:1;min-height:0;position:relative}
-    .map-area{flex:1;min-width:0;min-height:0;position:relative;padding:16px}
-    .map-card{
-      position:relative;width:100%;height:100%;background:#fff;border:1px solid #eceef2;
-      border-radius:18px;box-shadow:0 2px 10px rgba(31,36,48,.04);overflow:hidden;
-    }
-    .map-viewport{
-      position:absolute;inset:0;overflow:hidden;cursor:grab;background:#fff;
-      touch-action:none;user-select:none;
-    }
-    .map-viewport.panning{cursor:grabbing}
-    .map-viewport.edit-mode{cursor:default}
-    .map-viewport svg{width:100%;height:100%;display:block}
-    .map-overlay-top{
-      position:absolute;top:14px;left:14px;display:flex;gap:8px;align-items:center;z-index:5;
-      pointer-events:none;
-    }
-    .floor-pill{
-      pointer-events:auto;
-      background:rgba(255,255,255,.94);backdrop-filter:blur(4px);
-      border:1px solid #e7e9ee;border-radius:999px;padding:8px 12px;font-size:12px;font-weight:600;
-      color:#4b5565;box-shadow:0 2px 8px rgba(0,0,0,.05);
-    }
-    .zoom-controls{
-      position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:5;
-    }
-    .zoom-btn{
-      width:40px;height:40px;border:1px solid #dfe3ea;border-radius:10px;background:rgba(255,255,255,.96);
-      font-size:20px;line-height:1;color:#475062;box-shadow:0 2px 8px rgba(0,0,0,.06);
-      display:flex;align-items:center;justify-content:center;
-    }
-    .zoom-btn:hover{background:#fff}
-    .zoom-btn.small{font-size:12px;font-weight:700}
-    .map-hint{
-      position:absolute;left:16px;bottom:16px;z-index:5;
-      background:rgba(255,255,255,.94);border:1px solid #e7e9ee;border-radius:10px;
-      padding:8px 10px;font-size:12px;color:#6b7280;box-shadow:0 2px 8px rgba(0,0,0,.05);
-    }
-    .side-panel{
-      width:340px;max-width:100%;background:#fff;border-left:1px solid #eceef2;
-      padding:20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px;
-    }
-    .side-panel.hidden-mobile{}
-    .panel-empty{
-      margin:auto 0;padding:30px 10px;text-align:center;color:var(--muted);
-    }
-    .panel-empty .icon{
-      width:64px;height:64px;margin:0 auto 14px;border-radius:18px;background:#f6f4fb;
-      display:flex;align-items:center;justify-content:center;color:#7a6fb0;
-    }
-    .panel-empty h3{margin:0 0 6px;font-size:16px;color:#3f4652}
-    .panel-empty p{margin:0;font-size:13px;line-height:1.6}
-    .panel-kicker{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#7c6ab8;margin-bottom:6px}
-    .panel-title{margin:0;font-size:28px;line-height:1.15;letter-spacing:-.02em}
-    .panel-unit{
-      display:inline-flex;align-items:center;gap:8px;margin-top:10px;
-      padding:6px 10px;border-radius:999px;background:#f3effc;color:#5b4aa8;
-      font-size:13px;font-weight:600;
-    }
-    .panel-section{border-top:1px solid #eef0f3;padding-top:14px}
-    .panel-label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#7a828f;margin-bottom:6px}
-    .panel-value{font-size:14px;line-height:1.6;color:#2f3642}
-    .panel-actions{display:flex;gap:10px;margin-top:4px}
-    .btn-primary{
-      flex:1;padding:12px 14px;border:0;border-radius:10px;background:#2f6fe4;color:#fff;
-      font-weight:600;font-size:14px;box-shadow:0 4px 10px rgba(47,111,228,.22);
-    }
-    .btn-primary:hover{background:#2864cf}
-    .btn-secondary{
-      padding:12px 14px;border:1px solid #d8dce4;border-radius:10px;background:#fff;
-      font-weight:600;font-size:14px;color:#4b5565;
-    }
-    .btn-secondary:hover{background:#fafafb}
-    .status-bar{
-      display:flex;gap:10px;align-items:center;justify-content:space-between;
-      padding:8px 16px;border-top:1px solid #eceef2;background:#fff;font-size:12px;color:#6b7280;
-    }
-    .status-left{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-    .dot{width:8px;height:8px;border-radius:50%;background:#8bc48a;display:inline-block;margin-right:6px}
-
-    /* Tooltip */
-    .tooltip{
-      position:fixed;pointer-events:none;z-index:50;
-      background:rgba(33,37,48,.96);color:#fff;padding:8px 10px;border-radius:9px;
-      font-size:12px;line-height:1.4;box-shadow:0 8px 18px rgba(0,0,0,.18);
-      transform:translate(12px, 12px);max-width:220px;display:none;
-    }
-    .tooltip .tt-name{font-weight:700}
-    .tooltip .tt-meta{color:#cfd5df;margin-top:2px}
-
-    /* SVG styles */
-    .store-shape{transition:filter .12s, opacity .18s, fill .12s, stroke .12s}
-    .store-group{cursor:pointer}
-    .store-group.dimmed .store-shape{opacity:.28}
-    .store-group.dimmed .store-label{opacity:.28}
-    .store-group.hovered .store-shape{filter:brightness(1.04) drop-shadow(0 4px 8px rgba(31,36,48,.12))}
-    .store-group.selected .store-shape{filter:drop-shadow(0 6px 10px rgba(47,128,237,.18))}
-    .store-label{pointer-events:none;fill:#2b2f38}
-    .store-label .name{font-size:14px;font-weight:700;fill:#2a2f38}
-    .store-label .code{font-size:11px;font-weight:600;fill:#6a5ab8}
-    .facility-label{font-size:9px;fill:#6b7280;font-weight:500;pointer-events:none}
-    .handle{cursor:nwse-resize}
-    .handle.e,.handle.w{cursor:ew-resize}
-    .handle.n,.handle.s{cursor:ns-resize}
-    .handle.ne,.handle.sw{cursor:nesw-resize}
-    .crosshair{stroke:#5aa0ff;stroke-width:1;stroke-dasharray:6 5;fill:none;pointer-events:none}
-    .selection-outline{fill:none;stroke:#2F80ED;stroke-width:2.2;pointer-events:none}
-    .route-line{fill:none;stroke:#2F80ED;stroke-width:3;stroke-dasharray:8 7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 2px 2px rgba(47,128,237,.2))}
-
-    @media (max-width: 980px){
-      body{overflow:auto}
-      .app{height:auto;min-height:calc(100% - 44px)}
-      .workspace{flex-direction:column;min-height:auto}
-      .map-area{height:min(68vh, 720px);min-height:420px;padding:12px}
-      .side-panel{
-        width:100%;border-left:0;border-top:1px solid #eceef2;
-        padding:16px 16px 22px;
-      }
-      .brand{min-width:0}
-    }
-    @media (max-width: 700px){
-      .topbar{padding:12px}
-      .brand h1{font-size:18px}
-      .map-area{height:58vh;min-height:360px;padding:10px}
-      .panel-title{font-size:24px}
-      .toolbar-actions{width:100%;justify-content:flex-start}
-      .spacer{display:none}
-      .map-hint{display:none}
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Mall Navigator</title>
+<style>
+:root{
+  --bg:#f6f7fb; --surface:#ffffff; --surface2:#fbfbfd; --ink:#1f2430; --muted:#6b7280; --line:#e6e8ef;
+  --accent:#4f46e5; --accent2:#6366f1; --accent-soft:#eef2ff; --good:#16a34a; --danger:#dc2626;
+  --floor:#2f2843; --floor2:#3a3254; --walk:#f7f1df; --atrium:#dbeee2; --store:#e7e2ff; --storeLine:#6d5bd6; --route:#2563eb;
+  --shadow:0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.06);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg);overflow:hidden}
+button,input,select{font:inherit}
+button{cursor:pointer}
+.topnav{height:52px;display:flex;align-items:center;gap:8px;padding:0 18px;background:rgba(255,255,255,.96);backdrop-filter:saturate(140%) blur(8px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:9999;pointer-events:auto}
+.topnav .brand{font-weight:800;font-size:15px;color:var(--ink);margin-right:18px;letter-spacing:-.02em}
+.topnav .brand span{color:var(--accent)}
+.topnav a{text-decoration:none;font-size:13px;font-weight:600;color:var(--muted);padding:8px 12px;border-radius:8px;border:1px solid transparent}
+.topnav a:hover{background:#f3f4f6;color:var(--ink)}
+.topnav a.active{color:var(--accent);background:var(--accent-soft);border-color:#c7d2fe}
+.app{display:grid;grid-template-columns:220px minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr);height:calc(100vh - 52px);min-height:0;overflow:hidden}
+.topbar{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:14px 20px;background:var(--surface);border-bottom:1px solid var(--line);min-width:0}
+.topbar .brand h1{margin:0;font-size:22px;line-height:1.1;font-weight:800;letter-spacing:-.02em}
+.topbar .brand p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.search{margin-left:auto;position:relative;width:min(420px,42vw)}
+.search input{width:100%;padding:11px 14px 11px 40px;border:1px solid #d9dbe5;border-radius:10px;background:#fff;color:var(--ink);outline:none;box-shadow:inset 0 1px 2px rgba(16,24,40,.02)}
+.search input:focus{border-color:#a5b4fc;box-shadow:0 0 0 4px rgba(99,102,241,.10)}
+.search::before{content:"⌕";position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#8b90a0;font-size:16px}
+.results{position:absolute;top:calc(100% + 8px);left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);max-height:320px;overflow:auto;z-index:30}
+.res{padding:10px 12px;border-bottom:1px solid #f0f1f5;cursor:pointer}
+.res:last-child{border-bottom:0}.res:hover{background:#f8f8fc}
+.res b{display:block;font-size:13px;color:var(--ink)} .res span{font-size:12px;color:var(--muted)}
+.floors{background:linear-gradient(180deg,var(--floor) 0%,#261f39 100%);color:#fff;padding:18px 14px 16px;overflow:auto;min-width:0}
+.floors h2{margin:0 0 14px;font-size:28px;line-height:1;font-weight:800;letter-spacing:-.02em}
+.fbtn{width:100%;display:flex;align-items:center;gap:12px;padding:12px 12px;margin:0 0 8px;border:1px solid transparent;border-radius:12px;background:transparent;color:#fff;text-align:left}
+.fbtn:hover{background:rgba(255,255,255,.06)}
+.fbtn.active{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
+.fdot{width:10px;height:10px;border-radius:999px;background:rgba(255,255,255,.35);flex:0 0 10px}
+.fbtn.active .fdot{background:#a78bfa;box-shadow:0 0 0 4px rgba(167,139,250,.16)}
+.fname{display:block;font-weight:700;font-size:16px;line-height:1.1}
+.fsub{display:block;font-size:12px;color:#cfc8e6;margin-top:3px}
+.legend{margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,255,255,.14);display:grid;grid-template-columns:1fr 1fr;gap:10px 10px;font-size:12px;color:#e9e5f5}
+.leg{display:flex;align-items:center;gap:8px}.sw{width:14px;height:14px;border-radius:4px;border:1px solid rgba(255,255,255,.18)}
+.mapwrap{padding:18px;min-width:0;min-height:0;overflow:hidden;background:linear-gradient(180deg,#f7f7fb 0%,#f2f3f8 100%)}
+.mapcard{position:relative;height:100%;min-height:420px;background:#fbfaf7;border:1px solid #dddbe6;border-radius:18px;overflow:hidden;box-shadow:var(--shadow)}
+.maphead{position:absolute;left:16px;top:14px;z-index:5;display:flex;gap:10px;align-items:baseline;pointer-events:none}
+.maphead b{font-size:17px;color:#2c2a36;letter-spacing:-.01em}
+.maphead small{color:var(--muted);font-size:12px}
+.zoom{position:absolute;right:16px;top:14px;z-index:5;display:flex;flex-direction:column;gap:8px}
+.zoom button{width:38px;height:38px;border:1px solid #d9dbe5;border-radius:10px;background:#fff;color:#444;font-size:20px;line-height:1;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.zoom button:hover{background:#f8f8fb}
+#map{width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:radial-gradient(circle at top,#fffdf8,#f7f3ea)}
+#map.dragging{cursor:grabbing}
+.hint{position:absolute;left:16px;bottom:14px;font-size:11px;color:#7b7788;background:rgba(251,250,247,.9);padding:4px 8px;border-radius:8px}
+.toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:#2f2a3d;color:#fff;padding:10px 14px;border-radius:10px;font-size:12px;box-shadow:0 8px 20px rgba(0,0,0,.18);z-index:6;max-width:min(560px,90%)}
+.details{padding:20px 20px 18px;background:var(--surface);border-left:1px solid var(--line);overflow:auto;min-width:0}
+.details .eyebrow{font-size:11px;font-weight:800;letter-spacing:.08em;color:#7c7a8a;text-transform:uppercase;margin-bottom:8px}
+.details h3{margin:0;font-size:30px;line-height:1.1;letter-spacing:-.02em}
+.details .sub{color:var(--muted);margin-top:6px;font-size:14px}
+.pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.pill{display:inline-flex;align-items:center;padding:6px 10px;border-radius:999px;background:#f1eff7;color:#4d4960;font-size:12px;font-weight:600}
+.pill.good{background:#ecfdf3;color:#166534}.pill.warn{background:#fff7ed;color:#9a3412}
+.sec{margin-top:18px;padding-top:18px;border-top:1px solid var(--line)}
+.sec h4{margin:0 0 10px;font-size:13px;color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:10px;border:1px solid #d8dbe6;background:#fff;color:var(--ink);font-weight:600}
+.btn:hover{background:#f8f8fb}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#4338ca}
+.btn.block{width:100%}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #d8dbe6;background:#fff;color:var(--ink)}
+.steps{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.step{display:flex;gap:10px;padding:10px 10px;border-radius:10px;border:1px solid transparent;cursor:pointer}
+.step:hover{background:#f8f8fb}
+.step.active{background:var(--accent-soft);border-color:#c7d2fe}
+.step .n{width:22px;height:22px;border-radius:999px;background:#eceaf5;color:#555;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex:0 0 22px;margin-top:1px}
+.step.active .n{background:var(--accent);color:#fff}
+.step .t{font-size:13px;color:#2f2c3a;line-height:1.35}
+.step .m{font-size:11px;color:var(--muted);margin-top:2px}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.routebox{background:#f8f8fc;border:1px solid #ececf3;border-radius:14px;padding:14px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px dashed #ececf3;font-size:13px}
+.kv:last-child{border-bottom:0}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:#3f3c4b;margin-top:10px}
+.toggle input{width:18px;height:18px}
+.empty{padding:28px 6px;color:var(--muted)}
+.empty h3{font-size:24px;color:var(--ink);margin-bottom:6px}
+@media (max-width:1200px){
+  .app{grid-template-columns:200px minmax(0,1fr) 320px}
+}
+@media (max-width:980px){
+  body{overflow:auto}
+  .app{grid-template-columns:1fr;grid-template-rows:auto auto minmax(52vh,1fr) auto;height:auto;min-height:calc(100vh - 52px);overflow:visible}
+  .floors{display:flex;gap:8px;overflow:auto;padding:12px}
+  .floors h2{display:none}
+  .fbtn{width:auto;min-width:140px;margin:0}
+  .legend{display:none}
+  .mapwrap{padding:12px}
+  .mapcard{min-height:52vh}
+  .details{border-left:0;border-top:1px solid var(--line)}
+  .search{width:100%;margin-left:0}
+  .topbar{flex-wrap:wrap}
+}
+</style>
 </head>
 <body>
-  <nav class="topnav">
-    <span class="brand">cad2map</span>
-    <a href="/static/index.html?review=1">CAD to Map</a>
-    <a href="/static/mall.html" class="active">Mall Directory</a>
-  </nav>
-  <div class="app">
-    <header class="topbar">
-      <div class="brand">
-        <h1>Mall Directory</h1>
-        <p>Find stores, services, and amenities</p>
-      </div>
-
-      <div class="search-wrap">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"/>
-          <path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-        <input id="searchInput" class="search" type="search" placeholder="Search stores, units, categories..." aria-label="Search stores">
-      </div>
-
-      <div class="filters" id="categoryFilters" aria-label="Category filters">
-        <button class="chip active" data-category="all">All</button>
-        <button class="chip" data-category="Fashion">Fashion</button>
-        <button class="chip" data-category="Tech">Tech</button>
-        <button class="chip" data-category="Beauty">Beauty</button>
-        <button class="chip" data-category="Food">Food</button>
-        <button class="chip" data-category="Kids">Kids</button>
-        <button class="chip" data-category="Lifestyle">Lifestyle</button>
-      </div>
-
-      <div class="spacer"></div>
-
-      <div class="floor-switcher" aria-label="Floor switcher">
-        <button class="floor-btn" data-floor="L1">L1</button>
-        <button class="floor-btn active" data-floor="L2">L2</button>
-        <button class="floor-btn" data-floor="L3">L3</button>
-      </div>
-
-      <div class="toolbar-actions">
-        <a id="editSourceLink" class="tool-btn" href="/static/index.html" title="Review raw CAD layers" style="text-decoration:none;display:none">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 18l-6-6 6-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Edit source
-        </a>
-        <button id="editToggle" class="tool-btn" type="button" aria-pressed="false" title="Drag stores and resize with handles">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h5M16 6l3 3-7 7H9v-3l7-7z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Edit layout
-        </button>
-        <button id="uploadBtn" class="tool-btn" type="button" title="Upload a GeoJSON floor plan file">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21V9m0 0 4 4m-4-4-4 4M5 5h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Upload
-        </button>
-        <input id="uploadInput" type="file" accept=".geojson,.json,application/geo+json,application/json" hidden>
-        <button id="exportBtn" class="tool-btn" type="button" title="Export current layout as GeoJSON">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Export GeoJSON
-        </button>
-        <button id="exportDirBtn" class="tool-btn" type="button" title="Export directory as a zip (viewer + data)">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M7 7l1 12h8l1-12M9 7V5h6v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          Export directory
-        </button>
-      </div>
-    </header>
-
-    <div class="workspace">
-      <div class="map-area">
-        <div class="map-card">
-          <div class="map-overlay-top">
-            <div class="floor-pill" id="floorPill">Floor L2</div>
-            <div class="floor-pill" id="matchPill">15 stores</div>
-          </div>
-          <div class="map-viewport" id="mapViewport">
-            <svg id="planSvg" viewBox="0 0 1200 800" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Indoor floor plan map">
-              <defs>
-                <pattern id="dotGrid" x="0" y="0" width="22" height="22" patternUnits="userSpaceOnUse">
-                  <circle cx="1" cy="1" r="0.8" fill="#d8dbe2" />
-                </pattern>
-                <linearGradient id="waterGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-                  <stop offset="0%" style="stop-color:#d9f0fb;stop-opacity:1" />
-                  <stop offset="100%" style="stop-color:#bfe4f5;stop-opacity:1" />
-                </linearGradient>
-                <filter id="softShadow" x="-10%" y="-10%" width="130%" height="140%">
-                  <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#1f2430" flood-opacity="0.12"/>
-                </filter>
-                <filter id="selectionShadow" x="-10%" y="-15%" width="130%" height="150%">
-                  <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#2F80ED" flood-opacity="0.22"/>
-                </filter>
-                <style>
-                  .label-name { font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif; font-size: 14px; font-weight: 700; fill: #2a2f38; }
-                  .label-code { font-family: Inter, system-ui, -apple-system, Segoe UI, sans-serif; font-size: 11px; font-weight: 600; fill: #6a5ab8; }
-                  .icon-stroke { stroke: #5f6b7d; stroke-width: 1.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-                  .icon-fill { fill: #7a8697; }
-                </style>
-              </defs>
-
-              <g id="viewport">
-                <g id="gridLayer">
-                  <rect x="0" y="0" width="1200" height="800" fill="#ffffff"/>
-                  <rect x="20" y="10" width="1160" height="780" fill="url(#dotGrid)" opacity="0.55"/>
-                </g>
-
-                <g id="shellLayer">
-                  <rect x="40" y="35" width="1120" height="730" rx="34" ry="34" fill="#F5EDD8" stroke="#b8bec9" stroke-width="1.5"/>
-                  <!-- subtle inner walkway contour -->
-                  <rect x="245" y="225" width="710" height="360" rx="26" ry="26" fill="none" stroke="#d8d1bf" stroke-width="1" stroke-dasharray="0"/>
-                </g>
-
-                <g id="atriumLayer"></g>
-                <g id="routeLayer"></g>
-                <g id="storesLayer"></g>
-                <g id="facilitiesLayer"></g>
-                <g id="youAreHereLayer"></g>
-                <g id="overlayLayer"></g>
-              </g>
-            </svg>
-          </div>
-
-          <div class="zoom-controls" aria-label="Map controls">
-            <button class="zoom-btn" id="zoomIn" type="button" aria-label="Zoom in">+</button>
-            <button class="zoom-btn" id="zoomOut" type="button" aria-label="Zoom out">&minus;</button>
-            <button class="zoom-btn small" id="zoomReset" type="button" aria-label="Reset view">R</button>
-            <button class="zoom-btn small" id="locateBtn" type="button" aria-label="Go to You are here" title="You are here">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 3v3M12 18v3M3 12h3M18 12h3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="3.5" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="1" fill="#2F80ED"/></svg>
-            </button>
-          </div>
-          <div class="map-hint" id="mapHint">Scroll to zoom · Drag to pan · Click a store for details</div>
-        </div>
-      </div>
-
-      <aside class="side-panel" id="sidePanel" aria-live="polite">
-        <div class="panel-empty" id="panelEmpty">
-          <div class="icon">
-            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M3 10.5 12 3l9 7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M5.5 9.8V21h13V9.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M10 21v-5h4v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </div>
-          <h3>Select a store</h3>
-          <p>Click any store on the map to see its details, opening hours, and get directions.</p>
-        </div>
-
-        <div id="panelContent" style="display:none">
-          <div>
-            <div class="panel-kicker">Store details</div>
-            <h2 class="panel-title" id="panelName">Store name</h2>
-            <div class="panel-unit" id="panelUnit">L2-00</div>
-          </div>
-          <div class="panel-section">
-            <div class="panel-label">Name</div>
-            <input id="editName" type="text" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit" placeholder="Store name">
-          </div>
-          <div class="panel-section">
-            <div class="panel-label">Unit code</div>
-            <input id="editUnit" type="text" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit" placeholder="L1-01">
-          </div>
-          <div class="panel-section">
-            <div class="panel-label">Category</div>
-            <select id="editCategory" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit">
-              <option>Fashion</option><option>Tech</option><option>Beauty</option><option>Food</option><option>Kids</option><option>Lifestyle</option><option>Services</option><option>Other</option>
-            </select>
-          </div>
-          <div class="panel-section">
-            <div class="panel-label">Icon</div>
-            <select id="editIcon" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit">
-              <option value="fashion">Fashion</option><option value="sports">Sports</option><option value="tech">Tech</option><option value="beauty">Beauty</option><option value="food">Food</option><option value="kids">Kids</option><option value="books">Books</option><option value="home">Home</option><option value="lifestyle">Lifestyle</option><option value="services">Services</option>
-            </select>
-          </div>
-          <div class="panel-section">
-            <div class="panel-label">Floor</div>
-            <input id="editFloor" type="text" style="width:100%;padding:8px 10px;border:1px solid #dfe3ea;border-radius:8px;font:inherit" placeholder="L1">
-          </div>
-          <div class="panel-section">
-            <div class="panel-label">Opening hours</div>
-            <div class="panel-value" id="panelHours"></div>
-          </div>
-          <div class="panel-section">
-            <div class="panel-label">Location</div>
-            <div class="panel-value" id="panelLocation"></div>
-          </div>
-          <div class="panel-actions">
-            <button class="btn-primary" id="directionsBtn" type="button">Get directions</button>
-            <button class="btn-secondary" id="clearBtn" type="button">Clear</button>
-          </div>
-          <div class="panel-section" id="directionsNoteWrap" style="display:none">
-            <div class="panel-label">Directions</div>
-            <div class="panel-value" id="directionsNote"></div>
-          </div>
-        </div>
-      </aside>
+<nav class="topnav">
+  <span class="brand">cad<span>2map</span></span>
+  <a id="cadTabLink" href="/static/index.html?review=1" onclick="if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey){window.location.href=this.href;return false;}">CAD to Map</a>
+  <a href="/static/mall.html" class="active">Mall Directory</a>
+</nav>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><h1>Indoor Navigation</h1><p id="modelStatus">Find stores, set your location, and get step-by-step directions.</p></div>
+    <div class="search">
+      <input id="q" type="search" placeholder="Search store name or unit..." autocomplete="off" aria-label="Search stores">
+      <div id="results" class="results" hidden></div>
     </div>
-
-    <div class="status-bar">
-      <div class="status-left">
-        <span><span class="dot"></span><span id="statusText">Ready</span></span>
-        <span id="statusFloor">Floor: L2</span>
+  </header>
+  <nav class="floors" id="floors" aria-label="Mall floors"></nav>
+  <main class="mapwrap">
+    <div class="mapcard">
+      <div class="maphead"><b id="mh1"></b><small id="mh2"></small></div>
+      <div class="zoom">
+        <button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">&minus;</button>
+        <button id="zfit" aria-label="Fit to screen" title="Fit">&#9635;</button>
       </div>
-      <div id="statusEdit">Browse mode</div>
+      <svg id="map" role="img" aria-label="Floor plan"></svg>
+      <div class="hint" id="hint">Scroll to zoom &middot; drag to pan &middot; click a store</div>
+      <div class="toast" id="toast" hidden></div>
     </div>
-  </div>
-
-  <div class="tooltip" id="tooltip">
-    <div class="tt-name" id="ttName"></div>
-    <div class="tt-meta" id="ttMeta"></div>
-  </div>
-  <script src="https://unpkg.com/jszip@3.10.1/dist/jszip.min.js"></script>
-  <script>
-  (() => {
-    'use strict';
-
-    // -------------------- DATA --------------------
-    const SAMPLE_DATA = {"type": "FeatureCollection", "properties": {"title": "Mall Directory", "defaultFloor": "L2"}, "features": [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[260, 70], [410, 70], [410, 210], [260, 210], [260, 70]]]}, "properties": {"kind": "store", "id": "l2-16", "name": "Trend Hub", "unitCode": "L2-16", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[425, 70], [575, 70], [575, 210], [425, 210], [425, 70]]]}, "properties": {"kind": "store", "id": "l2-17", "name": "Urban Wear", "unitCode": "L2-17", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[590, 70], [740, 70], [740, 210], [590, 210], [590, 70]]]}, "properties": {"kind": "store", "id": "l2-18", "name": "Carnage", "unitCode": "L2-18", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[755, 70], [905, 70], [905, 210], [755, 210], [755, 70]]]}, "properties": {"kind": "store", "id": "l2-19", "name": "Style.Co", "unitCode": "L2-19", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[920, 70], [1070, 70], [1070, 210], [920, 210], [920, 70]]]}, "properties": {"kind": "store", "id": "l2-20", "name": "Velora", "unitCode": "L2-20", "category": "Fashion", "floor": "L2", "iconType": "fashion", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[75, 250], [225, 250], [225, 390], [75, 390], [75, 250]]]}, "properties": {"kind": "store", "id": "l2-15", "name": "Sports Corner", "unitCode": "L2-15", "category": "Fashion", "floor": "L2", "iconType": "sports", "color": "#E6DEFA", "entrance": {"edge": "right", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[75, 410], [225, 410], [225, 550], [75, 550], [75, 410]]]}, "properties": {"kind": "store", "id": "l2-14", "name": "TechZone", "unitCode": "L2-14", "category": "Tech", "floor": "L2", "iconType": "tech", "color": "#E6DEFA", "entrance": {"edge": "right", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[975, 250], [1125, 250], [1125, 390], [975, 390], [975, 250]]]}, "properties": {"kind": "store", "id": "l2-21", "name": "NexFit", "unitCode": "L2-21", "category": "Fashion", "floor": "L2", "iconType": "sports", "color": "#E6DEFA", "entrance": {"edge": "left", "t": 0.5}, "hours": "9:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[975, 410], [1125, 410], [1125, 550], [975, 550], [975, 410]]]}, "properties": {"kind": "store", "id": "l2-22", "name": "Glow Beauty", "unitCode": "L2-22", "category": "Beauty", "floor": "L2", "iconType": "beauty", "color": "#E6DEFA", "entrance": {"edge": "left", "t": 0.5}, "hours": "10:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[260, 600], [430, 600], [430, 740], [260, 740], [260, 600]]]}, "properties": {"kind": "store", "id": "l2-13", "name": "Book Haven", "unitCode": "L2-13", "category": "Lifestyle", "floor": "L2", "iconType": "books", "color": "#E6DEFA", "entrance": {"edge": "top", "t": 0.5}, "hours": "9:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[445, 600], [625, 600], [625, 740], [445, 740], [445, 600]]]}, "properties": {"kind": "store", "id": "l2-12", "name": "Home & Living", "unitCode": "L2-12", "category": "Lifestyle", "floor": "L2", "iconType": "home", "color": "#E6DEFA", "entrance": {"edge": "top", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[640, 600], [810, 600], [810, 740], [640, 740], [640, 600]]]}, "properties": {"kind": "store", "id": "l2-11", "name": "Lifestyle", "unitCode": "L2-11", "category": "Lifestyle", "floor": "L2", "iconType": "lifestyle", "color": "#E6DEFA", "entrance": {"edge": "top", "t": 0.5}, "hours": "10:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[825, 600], [995, 600], [995, 740], [825, 740], [825, 600]]]}, "properties": {"kind": "store", "id": "l2-10", "name": "Kids World", "unitCode": "L2-10", "category": "Kids", "floor": "L2", "iconType": "kids", "color": "#E6DEFA", "entrance": {"edge": "top", "t": 0.5}, "hours": "10:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [110, 110]}, "properties": {"kind": "facility", "type": "restroom", "floor": "L2", "label": "Restroom"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [180, 110]}, "properties": {"kind": "facility", "type": "stairs", "floor": "L2", "label": "Stairs"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [110, 700]}, "properties": {"kind": "facility", "type": "restroom", "floor": "L2", "label": "Restroom"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [180, 700]}, "properties": {"kind": "facility", "type": "stairs", "floor": "L2", "label": "Stairs"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1090, 110]}, "properties": {"kind": "facility", "type": "elevator", "floor": "L2", "label": "Elevator"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1160, 110]}, "properties": {"kind": "facility", "type": "stairs", "floor": "L2", "label": "Stairs"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1090, 700]}, "properties": {"kind": "facility", "type": "elevator", "floor": "L2", "label": "Elevator"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [1160, 700]}, "properties": {"kind": "facility", "type": "stairs", "floor": "L2", "label": "Stairs"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [470, 400]}, "properties": {"kind": "facility", "type": "escalator", "floor": "L2", "label": "Escalator"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [730, 400]}, "properties": {"kind": "facility", "type": "escalator", "floor": "L2", "label": "Escalator"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [600, 400]}, "properties": {"kind": "amenity", "type": "atrium", "floor": "L2", "label": "Central Atrium"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [600, 560]}, "properties": {"kind": "poi", "type": "you-are-here", "floor": "L2", "label": "You are here"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[445, 280], [625, 280], [625, 420], [445, 420], [445, 280]]]}, "properties": {"kind": "store", "id": "l1-01", "name": "Coffee Kiosk", "unitCode": "L1-01", "category": "Food", "floor": "L1", "iconType": "food", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "8:00 AM - 10:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[660, 280], [840, 280], [840, 420], [660, 420], [660, 280]]]}, "properties": {"kind": "store", "id": "l1-02", "name": "Fresh Bites", "unitCode": "L1-02", "category": "Food", "floor": "L1", "iconType": "food", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "9:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [600, 560]}, "properties": {"kind": "poi", "type": "you-are-here", "floor": "L1", "label": "You are here"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[445, 280], [625, 280], [625, 420], [445, 420], [445, 280]]]}, "properties": {"kind": "store", "id": "l3-01", "name": "Sky Lounge", "unitCode": "L3-01", "category": "Food", "floor": "L3", "iconType": "food", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "11:00 AM - 11:00 PM"}}, {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[[660, 280], [840, 280], [840, 420], [660, 420], [660, 280]]]}, "properties": {"kind": "store", "id": "l3-02", "name": "Play Zone", "unitCode": "L3-02", "category": "Kids", "floor": "L3", "iconType": "kids", "color": "#E6DEFA", "entrance": {"edge": "bottom", "t": 0.5}, "hours": "10:00 AM - 9:00 PM"}}, {"type": "Feature", "geometry": {"type": "Point", "coordinates": [600, 560]}, "properties": {"kind": "poi", "type": "you-are-here", "floor": "L3", "label": "You are here"}}]};
-
-    // -------------------- STATE --------------------
-    const state = {
-      data: null,
-      floor: 'L2',
-      selectedId: null,
-      query: '',
-      category: 'all',
-      editMode: false,
-      zoom: 1,
-      panX: 0,
-      panY: 0,
-      dragging: null, // {type:'pan'|'move'|'resize', ...}
-      routeTargetId: null,
-      projectId: null,
-      saveTimer: null
-    };
-
-    const floors = ['L1', 'L2', 'L3'];
-
-    // -------------------- DOM --------------------
-    const svg = document.getElementById('planSvg');
-    const viewport = document.getElementById('viewport');
-    const mapViewport = document.getElementById('mapViewport');
-    const storesLayer = document.getElementById('storesLayer');
-    const facilitiesLayer = document.getElementById('facilitiesLayer');
-    const atriumLayer = document.getElementById('atriumLayer');
-    const youAreHereLayer = document.getElementById('youAreHereLayer');
-    const overlayLayer = document.getElementById('overlayLayer');
-    const routeLayer = document.getElementById('routeLayer');
-    const tooltip = document.getElementById('tooltip');
-    const ttName = document.getElementById('ttName');
-    const ttMeta = document.getElementById('ttMeta');
-    const searchInput = document.getElementById('searchInput');
-    const floorPill = document.getElementById('floorPill');
-    const matchPill = document.getElementById('matchPill');
-    const statusText = document.getElementById('statusText');
-    const statusFloor = document.getElementById('statusFloor');
-    const statusEdit = document.getElementById('statusEdit');
-    const panelEmpty = document.getElementById('panelEmpty');
-    const panelContent = document.getElementById('panelContent');
-
-    // -------------------- UTIL --------------------
-    const NS = 'http://www.w3.org/2000/svg';
-    const el = (name, attrs = {}, children = []) => {
-      const n = document.createElementNS(NS, name);
-      for (const [k,v] of Object.entries(attrs)) {
-        if (k === 'className') n.setAttribute('class', v);
-        else if (k === 'text') n.textContent = v;
-        else n.setAttribute(k, v);
-      }
-      for (const c of children) n.appendChild(c);
-      return n;
-    };
-    const clear = (node) => { while (node.firstChild) node.removeChild(node.firstChild); };
-    const clamp = (v,min,max) => Math.max(min, Math.min(max, v));
-
-    function getFeatures() { return (state.data && state.data.features) || []; }
-    function featuresByFloor(floor) { return getFeatures().filter(f => f.properties && f.properties.floor === floor); }
-    function storeFeatures(floor = state.floor) {
-      return featuresByFloor(floor).filter(f => f.properties.kind === 'store' && f.geometry.type === 'Polygon');
-    }
-    function shapeFeatures(floor = state.floor) {
-      return featuresByFloor(floor).filter(f => f.properties.kind === 'shape' && f.geometry.type === 'Polygon');
-    }
-    function facilityFeatures(floor = state.floor) {
-      return featuresByFloor(floor).filter(f => f.properties.kind === 'facility' && f.geometry.type === 'Point');
-    }
-    function amenityFeatures(floor = state.floor) {
-      return featuresByFloor(floor).filter(f => f.properties.kind === 'amenity');
-    }
-    function poiFeatures(floor = state.floor) {
-      return featuresByFloor(floor).filter(f => f.properties.kind === 'poi');
-    }
-    function getStoreById(id) {
-      return getFeatures().find(f => f.properties && f.properties.kind === 'store' && f.properties.id === id);
-    }
-    function polyPoints(feature) {
-      const ring = feature.geometry.coordinates[0] || [];
-      return ring.slice(0, Math.max(0, ring.length - 1)); // drop closing point
-    }
-    function setPolyPoints(feature, pts) {
-      const ring = pts.map(p => [p[0], p[1]]);
-      ring.push([pts[0][0], pts[0][1]]);
-      feature.geometry.coordinates = [ring];
-    }
-    function bboxOfPoints(pts) {
-      const xs = pts.map(p=>p[0]), ys = pts.map(p=>p[1]);
-      return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
-    }
-    function centroid(pts) {
-      let x=0,y=0; pts.forEach(p=>{x+=p[0];y+=p[1];});
-      return [x/pts.length, y/pts.length];
-    }
-    function matchesFilter(feature) {
-      const p = feature.properties;
-      const q = state.query.trim().toLowerCase();
-      const catOk = state.category === 'all' || p.category === state.category;
-      if (!catOk) return false;
-      if (!q) return true;
-      const hay = `${p.name} ${p.unitCode} ${p.category} ${p.id}`.toLowerCase();
-      return hay.includes(q);
-    }
-    function escapeHtml(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-    function fmtFloor(f){ return 'Floor ' + f; }
-
-    // -------------------- VIEWPORT TRANSFORM --------------------
-    function applyTransform() {
-      viewport.setAttribute('transform', `translate(${state.panX} ${state.panY}) scale(${state.zoom})`);
-    }
-    function resetView() {
-      state.zoom = 1; state.panX = 0; state.panY = 0; applyTransform();
-    }
-    function zoomAt(clientX, clientY, factor) {
-      const pt = clientToSvg(clientX, clientY);
-      const newZoom = clamp(state.zoom * factor, 0.45, 3.5);
-      const scale = newZoom / state.zoom;
-      // keep point under cursor stable: (pt - pan)/zoom = constant in local coords
-      state.panX = pt.x - scale * (pt.x - state.panX);
-      state.panY = pt.y - scale * (pt.y - state.panY);
-      state.zoom = newZoom;
-      applyTransform();
-    }
-    function clientToSvg(clientX, clientY) {
-      const pt = svg.createSVGPoint();
-      pt.x = clientX; pt.y = clientY;
-      const ctm = svg.getScreenCTM();
-      if (!ctm) return {x:0,y:0};
-      const p = pt.matrixTransform(ctm.inverse());
-      return {x:p.x, y:p.y};
-    }
-    function clientToLocal(clientX, clientY) {
-      const p = clientToSvg(clientX, clientY);
-      return { x: (p.x - state.panX) / state.zoom, y: (p.y - state.panY) / state.zoom };
-    }
-
-
-    // -------------------- RENDERING --------------------
-    function render() {
-      clear(storesLayer); clear(facilitiesLayer); clear(atriumLayer); clear(youAreHereLayer); clear(overlayLayer); clear(routeLayer);
-
-      // Atrium
-      const atriums = amenityFeatures(state.floor).filter(a => a.properties.type === 'atrium');
-      atriums.forEach(a => drawAtrium(a));
-
-      // Route (if any)
-      drawRoute();
-
-      // Unassigned shapes (click to mark as store)
-      const shapes = shapeFeatures(state.floor);
-      shapes.forEach(s => drawShape(s));
-
-      // Stores
-      const stores = storeFeatures(state.floor);
-      stores.forEach(s => drawStore(s));
-
-      // Facilities
-      const facilities = facilityFeatures(state.floor);
-      facilities.forEach(f => drawFacility(f));
-
-      // You are here
-      const poi = poiFeatures(state.floor).find(p => p.properties.type === 'you-are-here');
-      if (poi) drawYouAreHere(poi);
-
-      // Empty floor message
-      const storesOnFloor = storeFeatures(state.floor);
-      if (storesOnFloor.length === 0) {
-        const msg = el('g', {});
-        msg.appendChild(el('text', { x:600, y:390, 'text-anchor':'middle', 'font-size':'22', 'font-weight':'700', fill:'#8a8498', 'font-family':'Inter, system-ui, sans-serif', text: `No stores mapped on ${state.floor}` }));
-        msg.appendChild(el('text', { x:600, y:420, 'text-anchor':'middle', 'font-size':'13', fill:'#9a95a5', 'font-family':'Inter, system-ui, sans-serif', text:'Switch floors or add store polygons to mall-data.geojson' }));
-        storesLayer.appendChild(msg);
-      }
-
-      // Overlay for selection
-      drawSelectionOverlay();
-
-      updateStatusCounts();
-      updateHashPill();
-    }
-
-    function updateHashPill() {
-      floorPill.textContent = 'Floor ' + state.floor;
-      statusFloor.textContent = 'Floor: ' + state.floor;
-    }
-
-    function updateStatusCounts() {
-      const stores = storeFeatures(state.floor);
-      const visible = stores.filter(matchesFilter).length;
-      matchPill.textContent = visible + (visible === 1 ? ' store' : ' stores');
-      if (stores.length === 0) {
-        statusText.textContent = 'No stores mapped on this floor yet';
-      } else {
-        statusText.textContent = visible + ' of ' + stores.length + ' stores shown';
-      }
-    }
-
-    function drawAtrium(feature) {
-      const [cx, cy] = feature.geometry.coordinates;
-      const g = el('g', { className: 'atrium-group' });
-
-      // Water feature (pill)
-      const poolW = 300, poolH = 150, rx = 75;
-      g.appendChild(el('ellipse', { cx, cy: cy+5, rx: poolW/2 + 10, ry: poolH/2 + 10, fill: '#d7e8ee', opacity: '0.55' }));
-      g.appendChild(el('rect', {
-        x: cx - poolW/2, y: cy - poolH/2, width: poolW, height: poolH, rx: rx, ry: rx,
-        fill: 'url(#waterGrad)', stroke: '#b7d9e8', 'stroke-width': '1.5'
-      }));
-      // water ripples
-      g.appendChild(el('path', { d: `M ${cx-80} ${cy-10} q 20 -10 40 0 t 40 0 t 40 0`, fill:'none', stroke:'#a9d3e6', 'stroke-width':'1.2', opacity:'0.9' }));
-      g.appendChild(el('path', { d: `M ${cx-60} ${cy+15} q 20 -8 40 0 t 40 0 t 30 0`, fill:'none', stroke:'#a9d3e6', 'stroke-width':'1.2', opacity:'0.8' }));
-
-      // Palm trees (left and right)
-      drawPalm(g, cx - 95, cy - 10);
-      drawPalm(g, cx + 95, cy - 10);
-
-      // Planters with shrubs
-      drawPlanter(g, cx - 150, cy + 10);
-      drawPlanter(g, cx + 150, cy + 10);
-
-      // Benches
-      drawBench(g, cx - 55, cy + 78);
-      drawBench(g, cx + 55, cy + 78);
-
-      // Label
-      g.appendChild(el('text', { x: cx, y: cy + poolH/2 + 28, 'text-anchor':'middle', 'font-size':'11', fill:'#7a8794', 'font-family':'Inter, system-ui, sans-serif', text: 'Central Atrium' }));
-
-      atriumLayer.appendChild(g);
-    }
-
-    function drawPalm(g, x, y) {
-      // trunk
-      g.appendChild(el('path', { d: `M ${x-4} ${y+28} q 2 -18 4 -30 q 2 12 4 30 z`, fill:'#b78b5a' }));
-      g.appendChild(el('path', { d: `M ${x-3} ${y+20} l 6 0 M ${x-2.5} ${y+12} l 5 0 M ${x-2} ${y+4} l 4 0`, stroke:'#9a7048', 'stroke-width':'1', fill:'none' }));
-      // fronds
-      const fronds = [
-        `M ${x} ${y-2} q -25 -10 -38 5 q 18 -2 38 2`,
-        `M ${x} ${y-2} q 25 -10 38 5 q -18 -2 -38 2`,
-        `M ${x} ${y-2} q -15 -25 -20 -35 q 10 12 22 35`,
-        `M ${x} ${y-2} q 15 -25 20 -35 q -10 12 -22 35`,
-        `M ${x} ${y-2} q 0 -28 0 -42 q 4 16 2 42`,
-        `M ${x} ${y-2} q -30 5 -42 20 q 20 -8 42 -14`,
-        `M ${x} ${y-2} q 30 5 42 20 q -20 -8 -42 -14`
-      ];
-      fronds.forEach(d => g.appendChild(el('path', { d, fill:'#6aa86a', stroke:'#4f8f52', 'stroke-width':'0.8' })));
-    }
-
-    function drawPlanter(g, x, y) {
-      g.appendChild(el('rect', { x:x-18, y:y-10, width:36, height:24, rx:8, fill:'#e8e1d3', stroke:'#cfc6b4', 'stroke-width':'1' }));
-      // shrub
-      g.appendChild(el('circle', { cx:x-7, cy:y-10, r:10, fill:'#7fba7a' }));
-      g.appendChild(el('circle', { cx:x+6, cy:y-12, r:11, fill:'#6eae6a' }));
-      g.appendChild(el('circle', { cx:x, cy:y-18, r:9, fill:'#8ac686' }));
-    }
-
-    function drawBench(g, x, y) {
-      g.appendChild(el('rect', { x:x-22, y:y-6, width:44, height:12, rx:3, fill:'#d6b48a', stroke:'#b99263', 'stroke-width':'0.8' }));
-      g.appendChild(el('rect', { x:x-20, y:y-10, width:40, height:4, rx:2, fill:'#debC90', stroke:'#b99263', 'stroke-width':'0.6' }));
-      g.appendChild(el('line', { x1:x-16, y1:y+6, x2:x-16, y2:y+12, stroke:'#9a7a58', 'stroke-width':'1.2' }));
-      g.appendChild(el('line', { x1:x+16, y1:y+6, x2:x+16, y2:y+12, stroke:'#9a7a58', 'stroke-width':'1.2' }));
-    }
-
-    function storeIcon(iconType) {
-      const g = el('g', { className: 'store-icon' });
-      const common = { stroke:'#657182', 'stroke-width':'1.3', fill:'none', 'stroke-linecap':'round', 'stroke-linejoin':'round' };
-      // small shopfront base
-      g.appendChild(el('path', { d:'M -14 8 L -14 -2 L -10 -10 L 10 -10 L 14 -2 L 14 8 Z', ...common, fill:'#f7f6fb' }));
-      g.appendChild(el('path', { d:'M -14 -2 L 14 -2', ...common }));
-      // awning stripes
-      g.appendChild(el('path', { d:'M -10 -10 L -8 -2 M -2 -10 L -1 -2 M 6 -10 L 5 -2', stroke:'#8a93a3', 'stroke-width':'1' }));
-      // door
-      g.appendChild(el('rect', { x:-4, y:0, width:8, height:8, rx:1, stroke:'#7a8492', 'stroke-width':'1', fill:'#eef0f6' }));
-
-      // category glyph
-      const glyph = el('g', { stroke:'#6f63a8', 'stroke-width':'1.2', fill:'none', 'stroke-linecap':'round', 'stroke-linejoin':'round' });
-      if (iconType === 'fashion') {
-        glyph.appendChild(el('path', { d:'M -2 -18 l 2 2 l 2 -2 l 3 2 l -2 3 h -6 l -2 -3 z' }));
-      } else if (iconType === 'sports') {
-        glyph.appendChild(el('circle', { cx:0, cy:-15, r:4.5 }));
-        glyph.appendChild(el('path', { d:'M -4.5 -15 h 9 M 0 -19.5 v 9 M -3 -18 c 2 2 2 4 0 6 M 3 -18 c -2 2 -2 4 0 6' }));
-      } else if (iconType === 'tech') {
-        glyph.appendChild(el('rect', { x:-6, y:-20, width:12, height:8, rx:1.2 }));
-        glyph.appendChild(el('path', { d:'M -3 -12 h 6' }));
-      } else if (iconType === 'beauty') {
-        glyph.appendChild(el('path', { d:'M -3 -21 c 0 3 -2 4 -2 6 a 2.5 2.5 0 0 0 5 0 c 0 -2 -2 -3 -2 -6 z' }));
-        glyph.appendChild(el('path', { d:'M 3 -20 h 3 v 6 h -3 z M 3 -14 h 3' }));
-      } else if (iconType === 'books') {
-        glyph.appendChild(el('path', { d:'M -6 -19 h 5 a 2 2 0 0 1 2 2 v 6 a 2 2 0 0 0 -2 -2 h -5 z M 6 -19 h -5 a 2 2 0 0 0 -2 2 v 6 a 2 2 0 0 1 2 -2 h 5 z' }));
-      } else if (iconType === 'home') {
-        glyph.appendChild(el('path', { d:'M -6 -14 l 6 -6 l 6 6 M -4 -15 v 5 h 8 v -5' }));
-      } else if (iconType === 'kids') {
-        glyph.appendChild(el('circle', { cx:-3.5, cy:-16, r:2 }));
-        glyph.appendChild(el('circle', { cx:3.5, cy:-16, r:2 }));
-        glyph.appendChild(el('path', { d:'M -6 -12 c 2 -2 4 -2 6 0 c 2 -2 4 -2 6 0' }));
-      } else if (iconType === 'lifestyle') {
-        glyph.appendChild(el('path', { d:'M 0 -20 c 2 2 5 2 5 5 c 0 3 -2 4 -5 7 c -3 -3 -5 -4 -5 -7 c 0 -3 3 -3 5 -5 z' }));
-      } else {
-        glyph.appendChild(el('circle', { cx:0, cy:-16, r:4 }));
-      }
-      g.appendChild(glyph);
-      return g;
-    }
-
-    function drawDoorSwing(g, pts, entrance) {
-      if (!entrance) return;
-      const b = bboxOfPoints(pts);
-      const t = clamp(entrance.t ?? 0.5, 0.15, 0.85);
-      let x,y, arc;
-      const r = 18;
-      if (entrance.edge === 'bottom') {
-        x = b.minX + (b.maxX-b.minX)*t; y = b.maxY;
-        arc = `M ${x-r} ${y} A ${r} ${r} 0 0 1 ${x} ${y+r}`;
-        g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
-        g.appendChild(el('line', { x1:x, y1:y, x2:x, y2:y+r, stroke:'#7b74a8', 'stroke-width':'0.8' }));
-      } else if (entrance.edge === 'top') {
-        x = b.minX + (b.maxX-b.minX)*t; y = b.minY;
-        arc = `M ${x+r} ${y} A ${r} ${r} 0 0 1 ${x} ${y-r}`;
-        g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
-        g.appendChild(el('line', { x1:x, y1:y, x2:x, y2:y-r, stroke:'#7b74a8', 'stroke-width':'0.8' }));
-      } else if (entrance.edge === 'left') {
-        x = b.minX; y = b.minY + (b.maxY-b.minY)*t;
-        arc = `M ${x} ${y-r} A ${r} ${r} 0 0 1 ${x-r} ${y}`;
-        g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
-        g.appendChild(el('line', { x1:x, y1:y, x2:x-r, y2:y, stroke:'#7b74a8', 'stroke-width':'0.8' }));
-      } else if (entrance.edge === 'right') {
-        x = b.maxX; y = b.minY + (b.maxY-b.minY)*t;
-        arc = `M ${x} ${y+r} A ${r} ${r} 0 0 1 ${x+r} ${y}`;
-        g.appendChild(el('path', { d: arc, fill:'none', stroke:'#7b74a8', 'stroke-width':'1' }));
-        g.appendChild(el('line', { x1:x, y1:y, x2:x+r, y2:y, stroke:'#7b74a8', 'stroke-width':'0.8' }));
-      }
-    }
-
-    function drawShape(feature) {
-      const p = feature.properties;
-      const pts = polyPoints(feature);
-      const b = bboxOfPoints(pts);
-      const cx = (b.minX + b.maxX) / 2;
-      const cy = (b.minY + b.maxY) / 2;
-      const g = el('g', { className: 'shape-group', 'data-shape-id': p._sid || '' });
-      const pointsAttr = pts.map(pt => pt.join(',')).join(' ');
-      g.appendChild(el('polygon', {
-        points: pointsAttr,
-        fill: '#f3f1ea',
-        stroke: '#b9b2a6',
-        'stroke-width': '1.2',
-        'stroke-dasharray': '5 4',
-        className: 'store-shape'
-      }));
-      g.appendChild(el('text', { x: cx, y: cy, 'text-anchor':'middle', 'font-size':'11', fill:'#8a8276', 'font-family':'Inter, system-ui, sans-serif', text: 'Click to mark as store' }));
-      g.addEventListener('click', (e) => {
-        e.stopPropagation();
-        promoteShapeToStore(feature);
-      });
-      storesLayer.appendChild(g);
-    }
-
-    function promoteShapeToStore(feature) {
-      const p = feature.properties;
-      const floor = p.floor || state.floor || 'L1';
-      const seq = storeFeatures(floor).length + 1;
-      const unitCode = `${floor}-${String(seq).padStart(2,'0')}`;
-      p.kind = 'store';
-      p.id = (p.id || slugify(unitCode));
-      p.name = p.name || `Store ${seq}`;
-      p.unitCode = p.unitCode || unitCode;
-      p.category = p.category || 'Other';
-      p.iconType = p.iconType || 'lifestyle';
-      p.color = '#E6DEFA';
-      p.hours = p.hours || '10:00 AM - 10:00 PM';
-      p.entrance = p.entrance || { edge:'bottom', t:0.5 };
-      delete p.note;
-      rebuildFloorSwitcher();
-      render();
-      selectStore(p.id);
-      scheduleProjectSave('shape promoted to store');
-    }
-
-    function slugify(s) {
-      return String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || ('id-' + Math.random().toString(36).slice(2,8));
-    }
-
-    function drawStore(feature) {
-      const p = feature.properties;
-      const pts = polyPoints(feature);
-      const b = bboxOfPoints(pts);
-      const cx = (b.minX + b.maxX) / 2;
-      const cy = (b.minY + b.maxY) / 2;
-      const isSelected = state.selectedId === p.id;
-      const dimmed = !matchesFilter(feature);
-
-      const g = el('g', {
-        className: `store-group${isSelected ? ' selected' : ''}${dimmed ? ' dimmed' : ''}`,
-        'data-id': p.id
-      });
-
-      const pointsAttr = pts.map(pt => pt.join(',')).join(' ');
-      const shape = el('polygon', {
-        points: pointsAttr,
-        fill: isSelected ? '#D3C4F7' : (p.color || '#E6DEFA'),
-        stroke: isSelected ? '#2F80ED' : '#4B3FA8',
-        'stroke-width': isSelected ? '2.2' : '1.5',
-        rx: '10',
-        className: 'store-shape'
-      });
-      g.appendChild(shape);
-
-      // door swing
-      drawDoorSwing(g, pts, p.entrance);
-
-      // label
-      const label = el('g', { className: 'store-label', transform: `translate(${cx}, ${cy})` });
-      const icon = storeIcon(p.iconType);
-      icon.setAttribute('transform', 'translate(0,-8)');
-      label.appendChild(icon);
-
-      const name = el('text', { y: 28, 'text-anchor':'middle', className:'label-name', text: p.name });
-      const code = el('text', { y: 44, 'text-anchor':'middle', className:'label-code', text: p.unitCode });
-      label.appendChild(name);
-      label.appendChild(code);
-      g.appendChild(label);
-
-      // events
-      g.addEventListener('mouseenter', (e) => onStoreHover(e, feature));
-      g.addEventListener('mousemove', (e) => moveTooltip(e));
-      g.addEventListener('mouseleave', hideTooltip);
-      g.addEventListener('click', (e) => onStoreClick(e, feature));
-
-      storesLayer.appendChild(g);
-    }
-
-
-    function drawFacility(feature) {
-      const p = feature.properties;
-      const [x,y] = feature.geometry.coordinates;
-      const g = el('g', { className: 'facility-group', transform: `translate(${x},${y})` });
-
-      const size = 48;
-      const half = size/2;
-      let bg = '#6f7782';
-      let iconColor = '#ffffff';
-      const ftype = p.facilityType || p.type;
-
-      if (ftype === 'restroom') bg = '#1E6FD9';
-      if (ftype === 'stairs') { bg = '#f2f3f5'; iconColor = '#666f7a'; }
-      if (ftype === 'elevator') bg = '#3a3f47';
-      if (ftype === 'escalator') bg = '#3a3f47';
-
-      g.appendChild(el('rect', {
-        x: -half, y: -half, width: size, height: size, rx: 12, ry: 12,
-        fill: bg, stroke: ftype === 'stairs' ? '#d5d9e0' : 'none', 'stroke-width': ftype === 'stairs' ? '1' : '0',
-        filter: 'url(#softShadow)'
-      }));
-
-      const icon = el('g', { stroke: iconColor, fill: 'none', 'stroke-width':'1.6', 'stroke-linecap':'round', 'stroke-linejoin':'round' });
-      if (ftype === 'restroom') {
-        // woman
-        icon.appendChild(el('circle', { cx:-8, cy:-8, r:2.2, fill:iconColor, stroke:'none' }));
-        icon.appendChild(el('path', { d:'M -8 -5 l -4 6 h 3 l -1 6 M -8 -5 l 4 6 h -3 l 1 6', stroke:iconColor }));
-        // divider
-        icon.appendChild(el('line', { x1:0, y1:-12, x2:0, y2:12, stroke:'rgba(255,255,255,0.7)', 'stroke-width':'1' }));
-        // man
-        icon.appendChild(el('circle', { cx:8, cy:-8, r:2.2, fill:iconColor, stroke:'none' }));
-        icon.appendChild(el('path', { d:'M 8 -5 v 6 m -4 -2 l 4 -2 l 4 2 M 6 1 l 1 8 M 10 1 l -1 8', stroke:iconColor }));
-      } else if (ftype === 'stairs') {
-        icon.appendChild(el('path', { d:'M -12 10 h 6 v -5 h 5 v -5 h 5 v -5 h 6', stroke:iconColor }));
-        icon.appendChild(el('path', { d:'M 10 -8 l 3 0 l 0 3', stroke:iconColor }));
-      } else if (ftype === 'elevator') {
-        icon.appendChild(el('rect', { x:-10, y:-10, width:20, height:20, rx:2, stroke:iconColor }));
-        icon.appendChild(el('line', { x1:0, y1:-10, x2:0, y2:10, stroke:iconColor }));
-        icon.appendChild(el('path', { d:'M -5 -3 l 2 -2 l 2 2 M 5 3 l -2 2 l -2 -2', stroke:iconColor }));
-      } else if (ftype === 'escalator') {
-        icon.appendChild(el('path', { d:'M -12 8 h 6 l 8 -10 h 6', stroke:iconColor }));
-        icon.appendChild(el('circle', { cx:7, cy:-9, r:1.8, fill:iconColor, stroke:'none' }));
-        icon.appendChild(el('path', { d:'M 2 2 l 4 -4 l 2 1', stroke:iconColor }));
-      }
-      g.appendChild(icon);
-
-      g.appendChild(el('text', {
-        x:0, y: half + 14, 'text-anchor':'middle', className:'facility-label', text: p.label || ftype || p.type
-      }));
-
-      facilitiesLayer.appendChild(g);
-    }
-
-    function drawYouAreHere(feature) {
-      const [x,y] = feature.geometry.coordinates;
-      const g = el('g', { className:'you-are-here', transform:`translate(${x},${y})` });
-      // pulse
-      g.appendChild(el('circle', { cx:0, cy:0, r:16, fill:'#2F80ED', opacity:'0.15' }));
-      g.appendChild(el('circle', { cx:0, cy:0, r:9, fill:'#2F80ED', opacity:'0.2' }));
-      // pin
-      g.appendChild(el('path', {
-        d:'M0 -26c-7 0-13 5.6-13 12.6C-13 -4 0 10 0 10S13-4 13-13.4C13-20.4 7-26 0-26z',
-        fill:'#2F80ED', stroke:'#1f63c7', 'stroke-width':'1'
-      }));
-      g.appendChild(el('circle', { cx:0, cy:-13, r:5.5, fill:'#ffffff' }));
-      g.appendChild(el('circle', { cx:0, cy:-13, r:2.2, fill:'#2F80ED' }));
-      g.appendChild(el('text', { x:0, y:24, 'text-anchor':'middle', 'font-size':'11px', 'font-weight':'700', fill:'#2F80ED', 'font-family':'Inter, system-ui, sans-serif', text:'You are here' }));
-      youAreHereLayer.appendChild(g);
-    }
-
-    function drawSelectionOverlay() {
-      clear(overlayLayer);
-      if (!state.selectedId) return;
-      const feature = getStoreById(state.selectedId);
-      if (!feature || feature.properties.floor !== state.floor) return;
-      const pts = polyPoints(feature);
-      const b = bboxOfPoints(pts);
-      const cx = (b.minX + b.maxX)/2;
-      const cy = (b.minY + b.maxY)/2;
-
-      // crosshairs across full canvas
-      overlayLayer.appendChild(el('line', { x1:0, y1:cy, x2:1200, y2:cy, className:'crosshair' }));
-      overlayLayer.appendChild(el('line', { x1:cx, y1:0, x2:cx, y2:800, className:'crosshair' }));
-
-      // selection outline
-      const pointsAttr = pts.map(pt => pt.join(',')).join(' ');
-      overlayLayer.appendChild(el('polygon', { points: pointsAttr, className:'selection-outline' }));
-
-      // handles
-      if (state.editMode) {
-        const handles = getHandles(b);
-        handles.forEach(h => {
-          overlayLayer.appendChild(el('rect', {
-            x: h.x - 5, y: h.y - 5, width: 10, height: 10,
-            fill: '#2F80ED', stroke: '#ffffff', 'stroke-width': '1.5',
-            className: `handle ${h.cursor}`,
-            'data-handle': h.name,
-            style: `cursor:${h.cssCursor}`
-          }));
-        });
-      } else {
-        // show corner/edge markers in view mode too (visual like spec)
-        const handles = getHandles(b);
-        handles.forEach(h => {
-          overlayLayer.appendChild(el('rect', {
-            x: h.x - 4.5, y: h.y - 4.5, width: 9, height: 9,
-            fill: '#2F80ED', stroke: '#ffffff', 'stroke-width': '1.2',
-            rx: 1
-          }));
-        });
-      }
-    }
-
-    function getHandles(b) {
-      const mx = (b.minX + b.maxX)/2;
-      const my = (b.minY + b.maxY)/2;
-      return [
-        {name:'nw', x:b.minX, y:b.minY, cursor:'nw', cssCursor:'nwse-resize'},
-        {name:'n',  x:mx,     y:b.minY, cursor:'n',  cssCursor:'ns-resize'},
-        {name:'ne', x:b.maxX, y:b.minY, cursor:'ne', cssCursor:'nesw-resize'},
-        {name:'e',  x:b.maxX, y:my,     cursor:'e',  cssCursor:'ew-resize'},
-        {name:'se', x:b.maxX, y:b.maxY, cursor:'se', cssCursor:'nwse-resize'},
-        {name:'s',  x:mx,     y:b.maxY, cursor:'s',  cssCursor:'ns-resize'},
-        {name:'sw', x:b.minX, y:b.maxY, cursor:'sw', cssCursor:'nesw-resize'},
-        {name:'w',  x:b.minX, y:my,     cursor:'w',  cssCursor:'ew-resize'}
-      ];
-    }
-
-    function drawRoute() {
-      clear(routeLayer);
-      if (!state.routeTargetId) return;
-      const target = getStoreById(state.routeTargetId);
-      if (!target || target.properties.floor !== state.floor) return;
-      const you = poiFeatures(state.floor).find(p => p.properties.type === 'you-are-here');
-      if (!you) return;
-      const [sx, sy] = you.geometry.coordinates;
-      const tpts = polyPoints(target);
-      const b = bboxOfPoints(tpts);
-      // aim for entrance point
-      let tx = (b.minX+b.maxX)/2, ty = (b.minY+b.maxY)/2;
-      const en = target.properties.entrance;
-      if (en) {
-        const t = en.t ?? 0.5;
-        if (en.edge === 'bottom') { tx = b.minX + (b.maxX-b.minX)*t; ty = b.maxY + 8; }
-        if (en.edge === 'top') { tx = b.minX + (b.maxX-b.minX)*t; ty = b.minY - 8; }
-        if (en.edge === 'left') { tx = b.minX - 8; ty = b.minY + (b.maxY-b.minY)*t; }
-        if (en.edge === 'right') { tx = b.maxX + 8; ty = b.minY + (b.maxY-b.minY)*t; }
-      }
-      // simple L-shaped route through corridor
-      const midY = sy;
-      const d = `M ${sx} ${sy} L ${tx} ${sy} L ${tx} ${ty}`;
-      routeLayer.appendChild(el('path', { d, className:'route-line' }));
-      // end dot
-      routeLayer.appendChild(el('circle', { cx: tx, cy: ty, r:5, fill:'#2F80ED' }));
-      routeLayer.appendChild(el('circle', { cx: tx, cy: ty, r:9, fill:'none', stroke:'#2F80ED', 'stroke-width':'1.5', opacity:'0.5' }));
-    }
-
-
-    // -------------------- INTERACTION --------------------
-    function onStoreHover(e, feature) {
-      if (state.dragging) return;
-      const g = e.currentTarget;
-      if (!g.classList.contains('dimmed')) g.classList.add('hovered');
-      const p = feature.properties;
-      ttName.textContent = p.name;
-      ttMeta.textContent = `${p.unitCode} Â· ${p.category}`;
-      tooltip.style.display = 'block';
-      moveTooltip(e);
-    }
-    function moveTooltip(e) {
-      if (tooltip.style.display === 'none') return;
-      const pad = 14;
-      let x = e.clientX + 14;
-      let y = e.clientY + 14;
-      const rect = tooltip.getBoundingClientRect();
-      const tw = rect.width || 180;
-      const th = rect.height || 50;
-      if (x + tw + pad > window.innerWidth) x = e.clientX - tw - 12;
-      if (y + th + pad > window.innerHeight) y = e.clientY - th - 12;
-      tooltip.style.left = x + 'px';
-      tooltip.style.top = y + 'px';
-    }
-    function hideTooltip() { tooltip.style.display = 'none'; }
-
-    function onStoreClick(e, feature) {
-      e.stopPropagation();
-      if (suppressNextClick) { suppressNextClick = false; return; }
-      if (state.dragging && state.dragging.moved) return;
-      // in edit mode, click still selects
-      selectStore(feature.properties.id);
-    }
-
-    function selectStore(id) {
-      state.selectedId = id;
-      state.routeTargetId = null;
-      render();
-      openPanel(id);
-    }
-
-    function clearSelection() {
-      state.selectedId = null;
-      state.routeTargetId = null;
-      render();
-      closePanel();
-    }
-
-    function openPanel(id) {
-      const f = getStoreById(id);
-      if (!f) { closePanel(); return; }
-      const p = f.properties;
-      panelEmpty.style.display = 'none';
-      panelContent.style.display = 'block';
-      document.getElementById('panelName').textContent = p.name || 'Unnamed store';
-      document.getElementById('panelUnit').textContent = p.unitCode || '';
-      const en = document.getElementById('editName'); if (en) en.value = p.name || '';
-      const eu = document.getElementById('editUnit'); if (eu) eu.value = p.unitCode || '';
-      const ec = document.getElementById('editCategory'); if (ec) ec.value = p.category || 'Fashion';
-      const ei = document.getElementById('editIcon'); if (ei) ei.value = p.iconType || 'fashion';
-      const ef = document.getElementById('editFloor'); if (ef) ef.value = p.floor || state.floor;
-      document.getElementById('panelHours').textContent = p.hours || 'Hours not available';
-      document.getElementById('panelLocation').textContent = `${fmtFloor(p.floor)} · Unit ${p.unitCode || ''}`;
-      document.getElementById('directionsNoteWrap').style.display = 'none';
-      document.getElementById('directionsNote').textContent = '';
-    }
-    function closePanel() {
-      panelEmpty.style.display = 'block';
-      panelContent.style.display = 'none';
-      document.getElementById('directionsNoteWrap').style.display = 'none';
-    }
-
-    // Panel editing
-    function updateSelectedStoreFromPanel() {
-      if (!state.selectedId) return;
-      const f = getStoreById(state.selectedId);
-      if (!f) return;
-      const p = f.properties;
-      const name = document.getElementById('editName')?.value ?? p.name;
-      const unit = document.getElementById('editUnit')?.value ?? p.unitCode;
-      const cat = document.getElementById('editCategory')?.value ?? p.category;
-      const icon = document.getElementById('editIcon')?.value ?? p.iconType;
-      const floor = document.getElementById('editFloor')?.value ?? p.floor;
-      p.name = name;
-      p.unitCode = unit;
-      p.category = cat;
-      p.iconType = icon;
-      p.floor = (floor || p.floor || state.floor).trim();
-      document.getElementById('panelName').textContent = p.name || 'Unnamed store';
-      document.getElementById('panelUnit').textContent = p.unitCode || '';
-      document.getElementById('panelLocation').textContent = `${fmtFloor(p.floor)} · Unit ${p.unitCode || ''}`;
-      rebuildFloorSwitcher();
-      render();
-      // keep panel open (render rebuilt DOM)
-      openPanel(state.selectedId);
-      scheduleProjectSave('store edit');
-    }
-    ['editName','editUnit'].forEach(id => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.addEventListener('change', updateSelectedStoreFromPanel);
-    });
-    ['editCategory','editIcon','editFloor'].forEach(id => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      el.addEventListener('change', updateSelectedStoreFromPanel);
-    });
-
-    // Panel buttons
-    document.getElementById('directionsBtn').addEventListener('click', () => {
-      if (!state.selectedId) return;
-      const f = getStoreById(state.selectedId);
-      if (!f) return;
-      state.routeTargetId = state.selectedId;
-      render();
-      const p = f.properties;
-      const note = `From "You are here", follow the dashed blue path toward ${p.name} (${p.unitCode}). The destination is on ${fmtFloor(p.floor)} near the ${describeEntrance(p)}.`;
-      const wrap = document.getElementById('directionsNoteWrap');
-      const elNote = document.getElementById('directionsNote');
-      elNote.textContent = note;
-      wrap.style.display = 'block';
-    });
-    document.getElementById('clearBtn').addEventListener('click', clearSelection);
-
-    function describeEntrance(p) {
-      const e = p.entrance;
-      if (!e) return 'store entrance';
-      if (e.edge === 'top') return 'upper corridor side';
-      if (e.edge === 'bottom') return 'lower corridor side';
-      if (e.edge === 'left') return 'left corridor side';
-      if (e.edge === 'right') return 'right corridor side';
-      return 'store entrance';
-    }
-
-    // Search & category
-    searchInput.addEventListener('input', (e) => {
-      state.query = e.target.value;
-      render();
-    });
-    document.getElementById('categoryFilters').addEventListener('click', (e) => {
-      const btn = e.target.closest('[data-category]');
-      if (!btn) return;
-      state.category = btn.dataset.category;
-      document.querySelectorAll('#categoryFilters .chip').forEach(c => c.classList.toggle('active', c.dataset.category === state.category));
-      render();
-    });
-
-    // Floor switcher
-    document.querySelectorAll('.floor-btn[data-floor]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        setFloor(btn.dataset.floor);
-      });
-    });
-    function setFloor(floor) {
-      state.floor = floor;
-      state.routeTargetId = null;
-      // keep selection only if on same floor
-      if (state.selectedId) {
-        const f = getStoreById(state.selectedId);
-        if (!f || f.properties.floor !== floor) {
-          // keep panel info but clear map selection overlay; simpler to clear
-          // but better UX: keep selection if switching back. We'll keep selectedId but overlay won't show.
+  </main>
+  <aside class="details" id="details"></aside>
+</div>
+
+<script src="/static/routing.js"></script>
+<script>
+const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0, 0.0], [120.0, 0.0], [120.0, 80.0], [0.0, 80.0]], "stores": [{"id": "L1-S0", "name": "Trend Hub", "code": "L1-10", "polygon": [[22.0, 54.0], [36.0, 54.0], [36.0, 74.0], [22.0, 74.0]]}, {"id": "L1-S1", "name": "Urban Wear", "code": "L1-11", "polygon": [[37.0, 54.0], [51.0, 54.0], [51.0, 74.0], [37.0, 74.0]]}, {"id": "L1-S2", "name": "Carnage", "code": "L1-12", "polygon": [[52.0, 54.0], [66.0, 54.0], [66.0, 74.0], [52.0, 74.0]]}, {"id": "L1-S3", "name": "Style Co", "code": "L1-13", "polygon": [[67.0, 54.0], [81.0, 54.0], [81.0, 74.0], [67.0, 74.0]]}, {"id": "L1-S4", "name": "Velora", "code": "L1-14", "polygon": [[82.0, 54.0], [96.0, 54.0], [96.0, 74.0], [82.0, 74.0]]}, {"id": "L1-S5", "name": "Sports Corner", "code": "L1-15", "polygon": [[22.0, 6.0], [41.0, 6.0], [41.0, 26.0], [22.0, 26.0]]}, {"id": "L1-S6", "name": "TechZone", "code": "L1-16", "polygon": [[42.0, 6.0], [61.0, 6.0], [61.0, 26.0], [42.0, 26.0]]}, {"id": "L1-S7", "name": "NexFit", "code": "L1-17", "polygon": [[62.0, 6.0], [81.0, 6.0], [81.0, 26.0], [62.0, 26.0]]}, {"id": "L1-S8", "name": "Glow Beauty", "code": "L1-18", "polygon": [[82.0, 6.0], [101.0, 6.0], [101.0, 26.0], [82.0, 26.0]]}, {"id": "L1-S9", "name": "Book Haven", "code": "L1-19", "polygon": [[6.0, 28.0], [20.0, 28.0], [20.0, 39.0], [6.0, 39.0]]}, {"id": "L1-S10", "name": "Home and Living", "code": "L1-20", "polygon": [[6.0, 40.0], [20.0, 40.0], [20.0, 51.0], [6.0, 51.0]]}, {"id": "L1-S11", "name": "Lifestyle", "code": "L1-21", "polygon": [[100.0, 28.0], [114.0, 28.0], [114.0, 39.0], [100.0, 39.0]]}, {"id": "L1-S12", "name": "Kids World", "code": "L1-22", "polygon": [[100.0, 40.0], [114.0, 40.0], [114.0, 51.0], [100.0, 51.0]]}], "voids": [[[82.0, 40.0], [81.87948169810201, 40.94075616940888], [81.51924721614373, 41.87120521735984], [80.92324335849338, 42.78115294937453], [80.09800006813722, 43.660629787682204], [79.05255888325766, 44.5], [77.79837387624885, 45.29006727063226], [76.34918616050267, 46.02217545722972], [74.72087333989488, 46.688303429296546], [72.9312755504344, 47.28115294937453], [71.0, 47.79422863405995], [68.9482061476676, 48.22190911878341], [66.79837387624885, 48.55950864665638], [64.5740571979907, 48.80332840660425], [62.29962619188838, 48.95069705831446], [60.00000000000001, 49.0], [57.70037380811163, 48.95069705831446], [55.425942802009295, 48.80332840660425], [53.20162612375116, 48.55950864665638], [51.051793852332395, 48.22190911878341], [49.00000000000001, 47.79422863405995], [47.06872444956559, 47.28115294937453], [45.27912666010513, 46.68830342929655], [43.65081383949733, 46.02217545722972], [42.201626123751154, 45.29006727063226], [40.94744111674235, 44.5], [39.901999931862775, 43.6606297876822], [39.07675664150662, 42.78115294937453], [38.480752783856275, 41.87120521735984], [38.12051830189799, 40.94075616940888], [38.0, 40.00000000000001], [38.12051830189799, 39.05924383059112], [38.480752783856275, 38.12879478264017], [39.07675664150662, 37.21884705062548], [39.90199993186278, 36.339370212317796], [40.94744111674235, 35.5], [42.201626123751154, 34.70993272936774], [43.65081383949733, 33.97782454277028], [45.27912666010511, 33.311696570703454], [47.068724449565586, 32.71884705062547], [48.999999999999986, 32.20577136594005], [51.05179385233238, 31.778090881216595], [53.201626123751154, 31.440491353343617], [55.42594280200929, 31.19667159339575], [57.70037380811161, 31.04930294168554], [59.99999999999999, 31.0], [62.299626191888365, 31.04930294168554], [64.57405719799071, 31.19667159339575], [66.79837387624883, 31.440491353343617], [68.94820614766759, 31.778090881216592], [71.0, 32.20577136594005], [72.9312755504344, 32.71884705062547], [74.7208733398949, 33.311696570703454], [76.34918616050267, 33.97782454277028], [77.79837387624885, 34.709932729367736], [79.05255888325766, 35.5], [80.09800006813722, 36.339370212317796], [80.92324335849338, 37.21884705062547], [81.51924721614373, 38.12879478264017], [81.87948169810201, 39.05924383059112]]], "connectors": [{"id": "STAIR_A", "type": "stairs", "x": 14.5, "y": 65.5}, {"id": "STAIR_B", "type": "stairs", "x": 14.5, "y": 11.5}, {"id": "STAIR_C", "type": "stairs", "x": 108.5, "y": 65.5}, {"id": "STAIR_D", "type": "stairs", "x": 110.5, "y": 11.5}, {"id": "LIFT_A", "type": "lift", "x": 103.25, "y": 65.25}, {"id": "LIFT_B", "type": "lift", "x": 105.25, "y": 11.25}, {"id": "ESC_A", "type": "escalator", "x": 34.5, "y": 40.0}, {"id": "ESC_B", "type": "escalator", "x": 85.5, "y": 40.0}], "entrance": {"x": -2.0, "y": 20.0}, "wc": [{"x": 9.5, "y": 65.5}, {"x": 9.5, "y": 11.5}], "subtitle": "Fashion & Lifestyle"}, {"id": 2, "label": "Level 2", "outline": [[0.0, 0.0], [120.0, 0.0], [120.0, 80.0], [0.0, 80.0]], "stores": [{"id": "L2-S0", "name": "Denim Lab", "code": "L2-10", "polygon": [[22.0, 54.0], [36.0, 54.0], [36.0, 74.0], [22.0, 74.0]]}, {"id": "L2-S1", "name": "Silk Road", "code": "L2-11", "polygon": [[37.0, 54.0], [51.0, 54.0], [51.0, 74.0], [37.0, 74.0]]}, {"id": "L2-S2", "name": "Urban Kicks", "code": "L2-12", "polygon": [[52.0, 54.0], [66.0, 54.0], [66.0, 74.0], [52.0, 74.0]]}, {"id": "L2-S3", "name": "Bridal House", "code": "L2-13", "polygon": [[67.0, 54.0], [81.0, 54.0], [81.0, 74.0], [67.0, 74.0]]}, {"id": "L2-S4", "name": "Gold Gallery", "code": "L2-14", "polygon": [[82.0, 54.0], [96.0, 54.0], [96.0, 74.0], [82.0, 74.0]]}, {"id": "L2-S5", "name": "Watch World", "code": "L2-15", "polygon": [[22.0, 6.0], [41.0, 6.0], [41.0, 26.0], [22.0, 26.0]]}, {"id": "L2-S6", "name": "Optics Plus", "code": "L2-16", "polygon": [[42.0, 6.0], [61.0, 6.0], [61.0, 26.0], [42.0, 26.0]]}, {"id": "L2-S7", "name": "Perfume Bar", "code": "L2-17", "polygon": [[62.0, 6.0], [81.0, 6.0], [81.0, 26.0], [62.0, 26.0]]}, {"id": "L2-S8", "name": "Bag Studio", "code": "L2-18", "polygon": [[82.0, 6.0], [101.0, 6.0], [101.0, 26.0], [82.0, 26.0]]}, {"id": "L2-S9", "name": "Tailor Co", "code": "L2-19", "polygon": [[6.0, 28.0], [20.0, 28.0], [20.0, 39.0], [6.0, 39.0]]}, {"id": "L2-S10", "name": "Gift Corner", "code": "L2-20", "polygon": [[6.0, 40.0], [20.0, 40.0], [20.0, 51.0], [6.0, 51.0]]}, {"id": "L2-S11", "name": "Jewel Box", "code": "L2-21", "polygon": [[100.0, 28.0], [114.0, 28.0], [114.0, 39.0], [100.0, 39.0]]}, {"id": "L2-S12", "name": "Kids Wear", "code": "L2-22", "polygon": [[100.0, 40.0], [114.0, 40.0], [114.0, 51.0], [100.0, 51.0]]}], "voids": [[[82.0, 40.0], [81.87948169810201, 40.94075616940888], [81.51924721614373, 41.87120521735984], [80.92324335849338, 42.78115294937453], [80.09800006813722, 43.660629787682204], [79.05255888325766, 44.5], [77.79837387624885, 45.29006727063226], [76.34918616050267, 46.02217545722972], [74.72087333989488, 46.688303429296546], [72.9312755504344, 47.28115294937453], [71.0, 47.79422863405995], [68.9482061476676, 48.22190911878341], [66.79837387624885, 48.55950864665638], [64.5740571979907, 48.80332840660425], [62.29962619188838, 48.95069705831446], [60.00000000000001, 49.0], [57.70037380811163, 48.95069705831446], [55.425942802009295, 48.80332840660425], [53.20162612375116, 48.55950864665638], [51.051793852332395, 48.22190911878341], [49.00000000000001, 47.79422863405995], [47.06872444956559, 47.28115294937453], [45.27912666010513, 46.68830342929655], [43.65081383949733, 46.02217545722972], [42.201626123751154, 45.29006727063226], [40.94744111674235, 44.5], [39.901999931862775, 43.6606297876822], [39.07675664150662, 42.78115294937453], [38.480752783856275, 41.87120521735984], [38.12051830189799, 40.94075616940888], [38.0, 40.00000000000001], [38.12051830189799, 39.05924383059112], [38.480752783856275, 38.12879478264017], [39.07675664150662, 37.21884705062548], [39.90199993186278, 36.339370212317796], [40.94744111674235, 35.5], [42.201626123751154, 34.70993272936774], [43.65081383949733, 33.97782454277028], [45.27912666010511, 33.311696570703454], [47.068724449565586, 32.71884705062547], [48.999999999999986, 32.20577136594005], [51.05179385233238, 31.778090881216595], [53.201626123751154, 31.440491353343617], [55.42594280200929, 31.19667159339575], [57.70037380811161, 31.04930294168554], [59.99999999999999, 31.0], [62.299626191888365, 31.04930294168554], [64.57405719799071, 31.19667159339575], [66.79837387624883, 31.440491353343617], [68.94820614766759, 31.778090881216592], [71.0, 32.20577136594005], [72.9312755504344, 32.71884705062547], [74.7208733398949, 33.311696570703454], [76.34918616050267, 33.97782454277028], [77.79837387624885, 34.709932729367736], [79.05255888325766, 35.5], [80.09800006813722, 36.339370212317796], [80.92324335849338, 37.21884705062547], [81.51924721614373, 38.12879478264017], [81.87948169810201, 39.05924383059112]]], "connectors": [{"id": "STAIR_A", "type": "stairs", "x": 14.5, "y": 65.5}, {"id": "STAIR_B", "type": "stairs", "x": 14.5, "y": 11.5}, {"id": "STAIR_C", "type": "stairs", "x": 108.5, "y": 65.5}, {"id": "STAIR_D", "type": "stairs", "x": 110.5, "y": 11.5}, {"id": "LIFT_A", "type": "lift", "x": 103.25, "y": 65.25}, {"id": "LIFT_B", "type": "lift", "x": 105.25, "y": 11.25}, {"id": "ESC_A", "type": "escalator", "x": 34.5, "y": 40.0}, {"id": "ESC_B", "type": "escalator", "x": 85.5, "y": 40.0}], "entrance": null, "wc": [{"x": 9.5, "y": 65.5}, {"x": 9.5, "y": 11.5}], "subtitle": "Jewellery & Accessories"}, {"id": 3, "label": "Level 3", "outline": [[0.0, 0.0], [120.0, 0.0], [120.0, 80.0], [0.0, 80.0]], "stores": [{"id": "L3-S0", "name": "Mobile Zone", "code": "L3-10", "polygon": [[22.0, 54.0], [36.0, 54.0], [36.0, 74.0], [22.0, 74.0]]}, {"id": "L3-S1", "name": "Gadget Hub", "code": "L3-11", "polygon": [[37.0, 54.0], [51.0, 54.0], [51.0, 74.0], [37.0, 74.0]]}, {"id": "L3-S2", "name": "Gaming Den", "code": "L3-12", "polygon": [[52.0, 54.0], [66.0, 54.0], [66.0, 74.0], [52.0, 74.0]]}, {"id": "L3-S3", "name": "Camera Pro", "code": "L3-13", "polygon": [[67.0, 54.0], [81.0, 54.0], [81.0, 74.0], [67.0, 74.0]]}, {"id": "L3-S4", "name": "Laptop Store", "code": "L3-14", "polygon": [[82.0, 54.0], [96.0, 54.0], [96.0, 74.0], [82.0, 74.0]]}, {"id": "L3-S5", "name": "Audio Lab", "code": "L3-15", "polygon": [[22.0, 6.0], [41.0, 6.0], [41.0, 26.0], [22.0, 26.0]]}, {"id": "L3-S6", "name": "Smart Home", "code": "L3-16", "polygon": [[42.0, 6.0], [61.0, 6.0], [61.0, 26.0], [42.0, 26.0]]}, {"id": "L3-S7", "name": "Printer Hub", "code": "L3-17", "polygon": [[62.0, 6.0], [81.0, 6.0], [81.0, 26.0], [62.0, 26.0]]}, {"id": "L3-S8", "name": "Cable Co", "code": "L3-18", "polygon": [[82.0, 6.0], [101.0, 6.0], [101.0, 26.0], [82.0, 26.0]]}, {"id": "L3-S9", "name": "Drone Shop", "code": "L3-19", "polygon": [[6.0, 28.0], [20.0, 28.0], [20.0, 39.0], [6.0, 39.0]]}, {"id": "L3-S10", "name": "VR Arena", "code": "L3-20", "polygon": [[6.0, 40.0], [20.0, 40.0], [20.0, 51.0], [6.0, 51.0]]}, {"id": "L3-S11", "name": "Tech Repair", "code": "L3-21", "polygon": [[100.0, 28.0], [114.0, 28.0], [114.0, 39.0], [100.0, 39.0]]}, {"id": "L3-S12", "name": "Phone Cases", "code": "L3-22", "polygon": [[100.0, 40.0], [114.0, 40.0], [114.0, 51.0], [100.0, 51.0]]}], "voids": [[[82.0, 40.0], [81.87948169810201, 40.94075616940888], [81.51924721614373, 41.87120521735984], [80.92324335849338, 42.78115294937453], [80.09800006813722, 43.660629787682204], [79.05255888325766, 44.5], [77.79837387624885, 45.29006727063226], [76.34918616050267, 46.02217545722972], [74.72087333989488, 46.688303429296546], [72.9312755504344, 47.28115294937453], [71.0, 47.79422863405995], [68.9482061476676, 48.22190911878341], [66.79837387624885, 48.55950864665638], [64.5740571979907, 48.80332840660425], [62.29962619188838, 48.95069705831446], [60.00000000000001, 49.0], [57.70037380811163, 48.95069705831446], [55.425942802009295, 48.80332840660425], [53.20162612375116, 48.55950864665638], [51.051793852332395, 48.22190911878341], [49.00000000000001, 47.79422863405995], [47.06872444956559, 47.28115294937453], [45.27912666010513, 46.68830342929655], [43.65081383949733, 46.02217545722972], [42.201626123751154, 45.29006727063226], [40.94744111674235, 44.5], [39.901999931862775, 43.6606297876822], [39.07675664150662, 42.78115294937453], [38.480752783856275, 41.87120521735984], [38.12051830189799, 40.94075616940888], [38.0, 40.00000000000001], [38.12051830189799, 39.05924383059112], [38.480752783856275, 38.12879478264017], [39.07675664150662, 37.21884705062548], [39.90199993186278, 36.339370212317796], [40.94744111674235, 35.5], [42.201626123751154, 34.70993272936774], [43.65081383949733, 33.97782454277028], [45.27912666010511, 33.311696570703454], [47.068724449565586, 32.71884705062547], [48.999999999999986, 32.20577136594005], [51.05179385233238, 31.778090881216595], [53.201626123751154, 31.440491353343617], [55.42594280200929, 31.19667159339575], [57.70037380811161, 31.04930294168554], [59.99999999999999, 31.0], [62.299626191888365, 31.04930294168554], [64.57405719799071, 31.19667159339575], [66.79837387624883, 31.440491353343617], [68.94820614766759, 31.778090881216592], [71.0, 32.20577136594005], [72.9312755504344, 32.71884705062547], [74.7208733398949, 33.311696570703454], [76.34918616050267, 33.97782454277028], [77.79837387624885, 34.709932729367736], [79.05255888325766, 35.5], [80.09800006813722, 36.339370212317796], [80.92324335849338, 37.21884705062547], [81.51924721614373, 38.12879478264017], [81.87948169810201, 39.05924383059112]]], "connectors": [{"id": "STAIR_A", "type": "stairs", "x": 14.5, "y": 65.5}, {"id": "STAIR_B", "type": "stairs", "x": 14.5, "y": 11.5}, {"id": "STAIR_C", "type": "stairs", "x": 108.5, "y": 65.5}, {"id": "STAIR_D", "type": "stairs", "x": 110.5, "y": 11.5}, {"id": "LIFT_A", "type": "lift", "x": 103.25, "y": 65.25}, {"id": "LIFT_B", "type": "lift", "x": 105.25, "y": 11.25}, {"id": "ESC_A", "type": "escalator", "x": 34.5, "y": 40.0}, {"id": "ESC_B", "type": "escalator", "x": 85.5, "y": 40.0}], "entrance": null, "wc": [{"x": 9.5, "y": 65.5}, {"x": 9.5, "y": 11.5}], "subtitle": "Electronics"}, {"id": 4, "label": "Level 4", "outline": [[0.0, 0.0], [120.0, 0.0], [120.0, 80.0], [0.0, 80.0]], "stores": [{"id": "L4-S0", "name": "Home Decor", "code": "L4-10", "polygon": [[22.0, 54.0], [36.0, 54.0], [36.0, 74.0], [22.0, 74.0]]}, {"id": "L4-S1", "name": "Furniture Co", "code": "L4-11", "polygon": [[37.0, 54.0], [51.0, 54.0], [51.0, 74.0], [37.0, 74.0]]}, {"id": "L4-S2", "name": "Kitchen Plus", "code": "L4-12", "polygon": [[52.0, 54.0], [66.0, 54.0], [66.0, 74.0], [52.0, 74.0]]}, {"id": "L4-S3", "name": "Linen House", "code": "L4-13", "polygon": [[67.0, 54.0], [81.0, 54.0], [81.0, 74.0], [67.0, 74.0]]}, {"id": "L4-S4", "name": "Lighting Co", "code": "L4-14", "polygon": [[82.0, 54.0], [96.0, 54.0], [96.0, 74.0], [82.0, 74.0]]}, {"id": "L4-S5", "name": "Garden Corner", "code": "L4-15", "polygon": [[22.0, 6.0], [41.0, 6.0], [41.0, 26.0], [22.0, 26.0]]}, {"id": "L4-S6", "name": "Art Gallery", "code": "L4-16", "polygon": [[42.0, 6.0], [61.0, 6.0], [61.0, 26.0], [42.0, 26.0]]}, {"id": "L4-S7", "name": "Frame Studio", "code": "L4-17", "polygon": [[62.0, 6.0], [81.0, 6.0], [81.0, 26.0], [62.0, 26.0]]}, {"id": "L4-S8", "name": "Toy Land", "code": "L4-18", "polygon": [[82.0, 6.0], [101.0, 6.0], [101.0, 26.0], [82.0, 26.0]]}, {"id": "L4-S9", "name": "Baby Care", "code": "L4-19", "polygon": [[6.0, 28.0], [20.0, 28.0], [20.0, 39.0], [6.0, 39.0]]}, {"id": "L4-S10", "name": "Stationery", "code": "L4-20", "polygon": [[6.0, 40.0], [20.0, 40.0], [20.0, 51.0], [6.0, 51.0]]}, {"id": "L4-S11", "name": "Book Cafe", "code": "L4-21", "polygon": [[100.0, 28.0], [114.0, 28.0], [114.0, 39.0], [100.0, 39.0]]}, {"id": "L4-S12", "name": "Pet Shop", "code": "L4-22", "polygon": [[100.0, 40.0], [114.0, 40.0], [114.0, 51.0], [100.0, 51.0]]}], "voids": [[[82.0, 40.0], [81.87948169810201, 40.94075616940888], [81.51924721614373, 41.87120521735984], [80.92324335849338, 42.78115294937453], [80.09800006813722, 43.660629787682204], [79.05255888325766, 44.5], [77.79837387624885, 45.29006727063226], [76.34918616050267, 46.02217545722972], [74.72087333989488, 46.688303429296546], [72.9312755504344, 47.28115294937453], [71.0, 47.79422863405995], [68.9482061476676, 48.22190911878341], [66.79837387624885, 48.55950864665638], [64.5740571979907, 48.80332840660425], [62.29962619188838, 48.95069705831446], [60.00000000000001, 49.0], [57.70037380811163, 48.95069705831446], [55.425942802009295, 48.80332840660425], [53.20162612375116, 48.55950864665638], [51.051793852332395, 48.22190911878341], [49.00000000000001, 47.79422863405995], [47.06872444956559, 47.28115294937453], [45.27912666010513, 46.68830342929655], [43.65081383949733, 46.02217545722972], [42.201626123751154, 45.29006727063226], [40.94744111674235, 44.5], [39.901999931862775, 43.6606297876822], [39.07675664150662, 42.78115294937453], [38.480752783856275, 41.87120521735984], [38.12051830189799, 40.94075616940888], [38.0, 40.00000000000001], [38.12051830189799, 39.05924383059112], [38.480752783856275, 38.12879478264017], [39.07675664150662, 37.21884705062548], [39.90199993186278, 36.339370212317796], [40.94744111674235, 35.5], [42.201626123751154, 34.70993272936774], [43.65081383949733, 33.97782454277028], [45.27912666010511, 33.311696570703454], [47.068724449565586, 32.71884705062547], [48.999999999999986, 32.20577136594005], [51.05179385233238, 31.778090881216595], [53.201626123751154, 31.440491353343617], [55.42594280200929, 31.19667159339575], [57.70037380811161, 31.04930294168554], [59.99999999999999, 31.0], [62.299626191888365, 31.04930294168554], [64.57405719799071, 31.19667159339575], [66.79837387624883, 31.440491353343617], [68.94820614766759, 31.778090881216592], [71.0, 32.20577136594005], [72.9312755504344, 32.71884705062547], [74.7208733398949, 33.311696570703454], [76.34918616050267, 33.97782454277028], [77.79837387624885, 34.709932729367736], [79.05255888325766, 35.5], [80.09800006813722, 36.339370212317796], [80.92324335849338, 37.21884705062547], [81.51924721614373, 38.12879478264017], [81.87948169810201, 39.05924383059112]]], "connectors": [{"id": "STAIR_A", "type": "stairs", "x": 14.5, "y": 65.5}, {"id": "STAIR_B", "type": "stairs", "x": 14.5, "y": 11.5}, {"id": "STAIR_C", "type": "stairs", "x": 108.5, "y": 65.5}, {"id": "STAIR_D", "type": "stairs", "x": 110.5, "y": 11.5}, {"id": "LIFT_A", "type": "lift", "x": 103.25, "y": 65.25}, {"id": "LIFT_B", "type": "lift", "x": 105.25, "y": 11.25}, {"id": "ESC_A", "type": "escalator", "x": 34.5, "y": 40.0}, {"id": "ESC_B", "type": "escalator", "x": 85.5, "y": 40.0}], "entrance": null, "wc": [{"x": 9.5, "y": 65.5}, {"x": 9.5, "y": 11.5}], "subtitle": "Home & Kids"}, {"id": 5, "label": "Level 5", "outline": [[0.0, 0.0], [120.0, 0.0], [120.0, 80.0], [0.0, 80.0]], "stores": [{"id": "L5-S0", "name": "Food Court A", "code": "L5-10", "polygon": [[22.0, 54.0], [36.0, 54.0], [36.0, 74.0], [22.0, 74.0]]}, {"id": "L5-S1", "name": "Food Court B", "code": "L5-11", "polygon": [[37.0, 54.0], [51.0, 54.0], [51.0, 74.0], [37.0, 74.0]]}, {"id": "L5-S2", "name": "Cafe Verde", "code": "L5-12", "polygon": [[52.0, 54.0], [66.0, 54.0], [66.0, 74.0], [52.0, 74.0]]}, {"id": "L5-S3", "name": "Burger Hub", "code": "L5-13", "polygon": [[67.0, 54.0], [81.0, 54.0], [81.0, 74.0], [67.0, 74.0]]}, {"id": "L5-S4", "name": "Rice and Curry", "code": "L5-14", "polygon": [[82.0, 54.0], [96.0, 54.0], [96.0, 74.0], [82.0, 74.0]]}, {"id": "L5-S5", "name": "Pizza Place", "code": "L5-15", "polygon": [[22.0, 6.0], [41.0, 6.0], [41.0, 26.0], [22.0, 26.0]]}, {"id": "L5-S6", "name": "Sushi Bar", "code": "L5-16", "polygon": [[42.0, 6.0], [61.0, 6.0], [61.0, 26.0], [42.0, 26.0]]}, {"id": "L5-S7", "name": "Ice Cream", "code": "L5-17", "polygon": [[62.0, 6.0], [81.0, 6.0], [81.0, 26.0], [62.0, 26.0]]}, {"id": "L5-S8", "name": "Juice Bar", "code": "L5-18", "polygon": [[82.0, 6.0], [101.0, 6.0], [101.0, 26.0], [82.0, 26.0]]}, {"id": "L5-S9", "name": "Bakery", "code": "L5-19", "polygon": [[6.0, 28.0], [20.0, 28.0], [20.0, 39.0], [6.0, 39.0]]}, {"id": "L5-S10", "name": "Cinema Lobby", "code": "L5-20", "polygon": [[6.0, 40.0], [20.0, 40.0], [20.0, 51.0], [6.0, 51.0]]}, {"id": "L5-S11", "name": "Arcade", "code": "L5-21", "polygon": [[100.0, 28.0], [114.0, 28.0], [114.0, 39.0], [100.0, 39.0]]}, {"id": "L5-S12", "name": "Bowling", "code": "L5-22", "polygon": [[100.0, 40.0], [114.0, 40.0], [114.0, 51.0], [100.0, 51.0]]}], "voids": [[[82.0, 40.0], [81.87948169810201, 40.94075616940888], [81.51924721614373, 41.87120521735984], [80.92324335849338, 42.78115294937453], [80.09800006813722, 43.660629787682204], [79.05255888325766, 44.5], [77.79837387624885, 45.29006727063226], [76.34918616050267, 46.02217545722972], [74.72087333989488, 46.688303429296546], [72.9312755504344, 47.28115294937453], [71.0, 47.79422863405995], [68.9482061476676, 48.22190911878341], [66.79837387624885, 48.55950864665638], [64.5740571979907, 48.80332840660425], [62.29962619188838, 48.95069705831446], [60.00000000000001, 49.0], [57.70037380811163, 48.95069705831446], [55.425942802009295, 48.80332840660425], [53.20162612375116, 48.55950864665638], [51.051793852332395, 48.22190911878341], [49.00000000000001, 47.79422863405995], [47.06872444956559, 47.28115294937453], [45.27912666010513, 46.68830342929655], [43.65081383949733, 46.02217545722972], [42.201626123751154, 45.29006727063226], [40.94744111674235, 44.5], [39.901999931862775, 43.6606297876822], [39.07675664150662, 42.78115294937453], [38.480752783856275, 41.87120521735984], [38.12051830189799, 40.94075616940888], [38.0, 40.00000000000001], [38.12051830189799, 39.05924383059112], [38.480752783856275, 38.12879478264017], [39.07675664150662, 37.21884705062548], [39.90199993186278, 36.339370212317796], [40.94744111674235, 35.5], [42.201626123751154, 34.70993272936774], [43.65081383949733, 33.97782454277028], [45.27912666010511, 33.311696570703454], [47.068724449565586, 32.71884705062547], [48.999999999999986, 32.20577136594005], [51.05179385233238, 31.778090881216595], [53.201626123751154, 31.440491353343617], [55.42594280200929, 31.19667159339575], [57.70037380811161, 31.04930294168554], [59.99999999999999, 31.0], [62.299626191888365, 31.04930294168554], [64.57405719799071, 31.19667159339575], [66.79837387624883, 31.440491353343617], [68.94820614766759, 31.778090881216592], [71.0, 32.20577136594005], [72.9312755504344, 32.71884705062547], [74.7208733398949, 33.311696570703454], [76.34918616050267, 33.97782454277028], [77.79837387624885, 34.709932729367736], [79.05255888325766, 35.5], [80.09800006813722, 36.339370212317796], [80.92324335849338, 37.21884705062547], [81.51924721614373, 38.12879478264017], [81.87948169810201, 39.05924383059112]]], "connectors": [{"id": "STAIR_A", "type": "stairs", "x": 14.5, "y": 65.5}, {"id": "STAIR_B", "type": "stairs", "x": 14.5, "y": 11.5}, {"id": "STAIR_C", "type": "stairs", "x": 108.5, "y": 65.5}, {"id": "STAIR_D", "type": "stairs", "x": 110.5, "y": 11.5}, {"id": "LIFT_A", "type": "lift", "x": 103.25, "y": 65.25}, {"id": "LIFT_B", "type": "lift", "x": 105.25, "y": 11.25}, {"id": "ESC_A", "type": "escalator", "x": 34.5, "y": 40.0}, {"id": "ESC_B", "type": "escalator", "x": 85.5, "y": 40.0}], "entrance": null, "wc": [{"x": 9.5, "y": 65.5}, {"x": 9.5, "y": 11.5}], "subtitle": "Food & Entertainment"}]};
+</script>
+<script>
+(async function () {
+  function normFloorId(v){ if(v===null||v===undefined) return ''; let s=String(v).trim(); if(!s) return ''; const l=s.toLowerCase(); if(l==='g'||l==='gf'||l==='ground'||l==='ground floor') return 'G'; let m=l.match(/^level\s*([a-z]?\d+)$/i); if(m) s=m[1]; m=l.match(/^l\s*(\d+)$/i); if(m) return 'L'+parseInt(m[1],10); m=l.match(/^b\s*(\d+)$/i); if(m) return 'B'+parseInt(m[1],10); if(/^\d+$/.test(l)) return 'L'+parseInt(l,10); m=s.match(/^([a-z]+)(\d+)$/i); if(m) return m[1].toUpperCase()+parseInt(m[2],10); return s.toUpperCase(); }
+  function floorSort(a,b){ const av=/^L(\d+)$/i.test(a)?+a.slice(1):(/^G$/i.test(a)?0:999); const bv=/^L(\d+)$/i.test(b)?+b.slice(1):(/^G$/i.test(b)?0:999); return av-bv||String(a).localeCompare(String(b)); }
+  function polyCentroid(poly){ let x=0,y=0,n=0; for(const p of (poly||[])){x+=p[0];y+=p[1];n++;} return n?[x/n,y/n]:[0,0]; }
+  function bboxOf(poly){ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity; for(const p of (poly||[])){minX=Math.min(minX,p[0]);minY=Math.min(minY,p[1]);maxX=Math.max(maxX,p[0]);maxY=Math.max(maxY,p[1]);} return {minX,minY,maxX,maxY}; }
+  function modelFromDirectory(geojson){
+    const features = Array.isArray(geojson && geojson.features) ? geojson.features : [];
+    const byFloor = new Map();
+    const ensure = (fid) => { const id=normFloorId(fid)||'L1'; if(!byFloor.has(id)) byFloor.set(id,{id, label:(/^L(\d+)$/.test(id)?('Level '+id.slice(1)):(id==='G'?'Ground Floor':id)), subtitle:'', outline:null, voids:[], stores:[], connectors:[], wc:[], entrance:null, _walls:[]}); return byFloor.get(id); };
+    for (const f of features) {
+      const p = f.properties || {};
+      const g = f.geometry || {};
+      const floor = ensure(p.floor || p._floor || (geojson.properties&&geojson.properties.defaultFloor) || 'L1');
+      const kind = String(p.kind||'').toLowerCase();
+      if (kind === 'store' && g.type === 'Polygon') {
+        const ring = ((g.coordinates||[])[0]||[]).map(pt=>[+pt[0],+pt[1]]);
+        if (ring.length >= 3) floor.stores.push({ id: String(p.id||p.unitCode||('S'+(floor.stores.length+1))), name: String(p.name||p.unitCode||'Store'), code: String(p.unitCode||p.code||''), polygon: ring });
+      } else if (kind === 'amenity' && String(p.type||'').toLowerCase()==='atrium' && g.type==='Polygon') {
+        const ring=((g.coordinates||[])[0]||[]).map(pt=>[+pt[0],+pt[1]]); if(ring.length>=3) floor.voids.push(ring);
+      } else if (kind === 'facility') {
+        const t = String(p.type||p.facilityType||'').toLowerCase();
+        const c = g.type==='Point' ? [ +g.coordinates[0], +g.coordinates[1] ] : (g.type==='Polygon' ? polyCentroid(((g.coordinates||[])[0]||[]).map(pt=>[+pt[0],+pt[1]])) : null);
+        if (!c || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) continue;
+        const block = String(p.blockName||p.name||'').toUpperCase();
+        const m = block.match(/^(STAIR|LIFT|ELEVATOR|ESC|ESCALATOR)_(.+)$/);
+        if (t==='wc' || t==='toilet' || t==='restroom' || block.startsWith('WC')) { floor.wc.push({x:c[0],y:c[1]}); continue; }
+        if (t==='entrance' || block.startsWith('ENTRANCE')) { if (!floor.entrance) floor.entrance = {x:c[0],y:c[1]}; continue; }
+        let connType = (t==='elevator'?'lift':t);
+        if (['stairs','lift','escalator'].includes(connType) || m) {
+          if (!['stairs','lift','escalator'].includes(connType)) connType = m && m[1].startsWith('ESC') ? 'escalator' : (m && (m[1]==='LIFT'||m[1].startsWith('ELEV')) ? 'lift' : 'stairs');
+          let id = String(p.connectorId||'');
+          if (!id && m) { const k = m[1].startsWith('ESC') ? 'ESC' : ((m[1]==='LIFT'||m[1].startsWith('ELEV')) ? 'LIFT' : 'STAIR'); id = k + '_' + m[2]; }
+          if (!id) id = connType.toUpperCase() + '_' + (floor.connectors.length+1);
+          floor.connectors.push({ id, type: connType, x:c[0], y:c[1] });
         }
-      }
-      document.querySelectorAll('.floor-btn[data-floor]').forEach(b => b.classList.toggle('active', b.dataset.floor === floor));
-      render();
-      // if selected store not on this floor, hide panel selection hint
-      if (state.selectedId) {
-        const f = getStoreById(state.selectedId);
-        if (!f || f.properties.floor !== floor) {
-          closePanel();
-          // keep selectedId so switching back restores? we'll clear for clarity
-          state.selectedId = null;
-          render();
-        }
+      } else if ((kind === 'wall' || kind === 'corridor' || kind === 'structure') && g.type==='Polygon') {
+        const ring=((g.coordinates||[])[0]||[]).map(pt=>[+pt[0],+pt[1]]); if(ring.length>=3) floor._walls.push(ring);
       }
     }
-
-    // Zoom controls
-    document.getElementById('zoomIn').addEventListener('click', () => zoomAtCenter(1.18));
-    document.getElementById('zoomOut').addEventListener('click', () => zoomAtCenter(1/1.18));
-    document.getElementById('zoomReset').addEventListener('click', resetView);
-    document.getElementById('locateBtn').addEventListener('click', locateYouAreHere);
-
-    function zoomAtCenter(factor) {
-      const r = mapViewport.getBoundingClientRect();
-      zoomAt(r.left + r.width/2, r.top + r.height/2, factor);
-    }
-
-    function locateYouAreHere() {
-      const you = poiFeatures(state.floor).find(p => p.properties.type === 'you-are-here');
-      if (!you) {
-        statusText.textContent = 'No "You are here" marker on this floor';
-        return;
+    const floors = Array.from(byFloor.values()).sort((a,b)=>floorSort(a.id,b.id)).map(fl => {
+      // outline: innermost wall rectangle (smallest area) if available, else bbox of stores/voids
+      let outline = null;
+      if (fl._walls.length) {
+        let best=null, bestA=Infinity;
+        for (const w of fl._walls) { const b=bboxOf(w); const a=Math.max(0,(b.maxX-b.minX))*Math.max(0,(b.maxY-b.minY)); if(a>0 && a<bestA){bestA=a; best=[[b.minX,b.minY],[b.maxX,b.minY],[b.maxX,b.maxY],[b.minX,b.maxY]];} }
+        outline = best;
       }
-      const [x,y] = you.geometry.coordinates;
-      // center on point
-      const r = mapViewport.getBoundingClientRect();
-      const center = clientToSvg(r.left + r.width/2, r.top + r.height/2);
-      const targetZoom = Math.max(state.zoom, 1.2);
-      state.zoom = targetZoom;
-      state.panX = center.x - x * state.zoom;
-      state.panY = center.y - y * state.zoom;
-      applyTransform();
-      // brief pulse by re-render
-      render();
-    }
-
-    // Wheel zoom
-    mapViewport.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.1 : 1/1.1;
-      zoomAt(e.clientX, e.clientY, factor);
-    }, { passive: false });
-
-    // Pan / edit drag
-    mapViewport.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('pointermove', onPointerMove);
-    window.addEventListener('pointerup', onPointerUp);
-
-    function onPointerDown(e) {
-      if (e.button !== 0) return;
-      const handleEl = e.target.closest('[data-handle]');
-      const storeGroup = e.target.closest('.store-group');
-
-      if (state.editMode && handleEl && state.selectedId) {
-        e.preventDefault();
-        const feature = getStoreById(state.selectedId);
-        if (!feature) return;
-        const local = clientToLocal(e.clientX, e.clientY);
-        state.dragging = {
-          type: 'resize',
-          handle: handleEl.getAttribute('data-handle'),
-          startLocal: local,
-          startPoints: polyPoints(feature).map(p => [p[0],p[1]]),
-          featureId: state.selectedId,
-          moved: false
-        };
-        mapViewport.setPointerCapture(e.pointerId);
-        hideTooltip();
-        return;
+      if (!outline) {
+        const pts=[]; fl.stores.forEach(s=>s.polygon.forEach(p=>pts.push(p))); fl.voids.forEach(v=>v.forEach(p=>pts.push(p)));
+        if (pts.length) { const b=bboxOf(pts); const pad=2; outline=[[b.minX-pad,b.minY-pad],[b.maxX+pad,b.minY-pad],[b.maxX+pad,b.maxY+pad],[b.minX-pad,b.maxY+pad]]; }
       }
-
-      if (state.editMode && storeGroup) {
-        const id = storeGroup.getAttribute('data-id');
-        const feature = getStoreById(id);
-        if (feature) {
-          e.preventDefault();
-          selectStore(id);
-          const local = clientToLocal(e.clientX, e.clientY);
-          state.dragging = {
-            type: 'move',
-            startLocal: local,
-            startPoints: polyPoints(feature).map(p => [p[0],p[1]]),
-            featureId: id,
-            moved: false
-          };
-          mapViewport.setPointerCapture(e.pointerId);
-          hideTooltip();
-          return;
-        }
-      }
-
-      // pan (background drag)
-      if (storeGroup && !state.editMode) {
-        // allow click to select; don't start pan
-        return;
-      }
-      e.preventDefault();
-      const local = clientToLocal(e.clientX, e.clientY);
-      state.dragging = { type:'pan', startClient:{x:e.clientX,y:e.clientY}, startPan:{x:state.panX,y:state.panY}, startLocal:local, moved:false };
-      mapViewport.classList.add('panning');
-      try { mapViewport.setPointerCapture(e.pointerId); } catch(err) {}
-    }
-
-    function onPointerMove(e) {
-      if (!state.dragging) return;
-      const d = state.dragging;
-      if (d.type === 'pan') {
-        const dx = e.clientX - d.startClient.x;
-        const dy = e.clientY - d.startClient.y;
-        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) d.moved = true;
-        state.panX = d.startPan.x + dx;
-        state.panY = d.startPan.y + dy;
-        applyTransform();
-        return;
-      }
-
-      const local = clientToLocal(e.clientX, e.clientY);
-      const dx = local.x - d.startLocal.x;
-      const dy = local.y - d.startLocal.y;
-      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) d.moved = true;
-      const feature = getStoreById(d.featureId);
-      if (!feature) return;
-
-      if (d.type === 'move') {
-        const newPts = d.startPoints.map(p => [p[0] + dx, p[1] + dy]);
-        setPolyPoints(feature, newPts);
-        render();
-        openPanel(d.featureId);
-      } else if (d.type === 'resize') {
-        const b = bboxOfPoints(d.startPoints);
-        let minX=b.minX, minY=b.minY, maxX=b.maxX, maxY=b.maxY;
-        const h = d.handle;
-        if (h.includes('e')) maxX = Math.max(minX + 60, b.maxX + dx);
-        if (h.includes('w')) minX = Math.min(maxX - 60, b.minX + dx);
-        if (h.includes('s')) maxY = Math.max(minY + 60, b.maxY + dy);
-        if (h.includes('n')) minY = Math.min(maxY - 60, b.minY + dy);
-        const newPts = [[minX,minY],[maxX,minY],[maxX,maxY],[minX,maxY]];
-        setPolyPoints(feature, newPts);
-        render();
-        openPanel(d.featureId);
-      }
-    }
-
-    let suppressNextClick = false;
-    function onPointerUp(e) {
-      if (!state.dragging) return;
-      const d = state.dragging;
-      if (d.moved) {
-        suppressNextClick = true;
-        if (d.type === 'move' || d.type === 'resize') scheduleProjectSave('layout edit');
-      }
-      state.dragging = null;
-      mapViewport.classList.remove('panning');
-    }
-
-    // Click on empty area clears selection (unless pan moved)
-    mapViewport.addEventListener('click', (e) => {
-      if (suppressNextClick) { suppressNextClick = false; return; }
-      if (e.target.closest('.store-group')) return;
-      if (e.target.closest('[data-handle]')) return;
-      clearSelection();
+      if (!outline) outline=[[0,0],[120,0],[120,80],[0,80]];
+      const { _walls, ...rest } = fl;
+      return { ...rest, outline };
     });
+    return { floors };
+  }
 
-    // Edit mode toggle
-    const editToggle = document.getElementById('editToggle');
-    editToggle.addEventListener('click', () => {
-      state.editMode = !state.editMode;
-      editToggle.classList.toggle('active', state.editMode);
-      editToggle.setAttribute('aria-pressed', String(state.editMode));
-      mapViewport.classList.toggle('edit-mode', state.editMode);
-      statusEdit.textContent = state.editMode ? 'Edit mode: drag stores, resize with handles' : 'Browse mode';
-      document.getElementById('mapHint').textContent = state.editMode
-        ? 'Edit mode: drag a store to move Â· drag blue handles to resize'
-        : 'Scroll to zoom Â· Drag to pan Â· Click a store for details';
-      render();
-    });
-
-    // Upload / Import
-    const uploadBtn = document.getElementById('uploadBtn');
-    const uploadInput = document.getElementById('uploadInput');
-    uploadBtn.addEventListener('click', () => uploadInput.click());
-    uploadInput.addEventListener('change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
+  const params = new URLSearchParams(location.search);
+  const projectId = params.get('project');
+  let model = SAMPLE_MODEL;
+  let modelSource = 'sample';
+  if (projectId) {
+    let loaded = false;
+    try {
+      const r = await fetch(`/api/projects/${encodeURIComponent(projectId)}/model`, { cache: 'no-store' });
+      if (r.ok) {
+        const m = await r.json();
+        if (m && Array.isArray(m.floors) && m.floors.length) { model = m; loaded = true; modelSource = 'project-model'; }
+      }
+    } catch (e) { console.warn('Project model load failed', e); }
+    if (!loaded) {
       try {
-        const text = await file.text();
-        const json = JSON.parse(text);
-        const data = normalizeGeoJSON(json);
-        if (!data) throw new Error('File is not a valid GeoJSON FeatureCollection.');
-        state.data = data;
-        state.selectedId = null;
-        state.routeTargetId = null;
-        closePanel();
-
-        // ensure required store props
-        for (const f of getFeatures()) {
-          if (f.properties && f.properties.kind === 'store') {
-            f.properties.hours = f.properties.hours || '10:00 AM - 10:00 PM';
-            f.properties.color = f.properties.color || '#E6DEFA';
-          }
+        const r2 = await fetch(`/api/projects/${encodeURIComponent(projectId)}/directory`, { cache: 'no-store' });
+        if (r2.ok) {
+          const dir = await r2.json();
+          const m2 = modelFromDirectory(dir);
+          if (m2 && Array.isArray(m2.floors) && m2.floors.length) { model = m2; loaded = true; modelSource = 'directory-fallback'; }
+          else console.warn('Directory-to-model produced no floors, using sample');
+        } else {
+          console.warn('Project directory not available (' + r2.status + '), using sample model');
         }
+      } catch (e) { console.warn('Directory model fallback failed, using sample model', e); }
+    }
+    if (!loaded) modelSource = 'sample-fallback';
+  }
+  const router = MallRouting.createRouter(model);
+  const FL = model.floors, W = 120, H = 80;
+  const SY = y => H - y;                       // DXF y is up, SVG y is down
+  const $ = id => document.getElementById(id);
+  const NS = 'http://www.w3.org/2000/svg';
+  const firstFloorId = () => (FL[0] && FL[0].id != null) ? FL[0].id : 1;
+  const resolveFloorId = (id) => {
+    if (id == null) return firstFloorId();
+    // exact match first (preserves number vs string type)
+    const exact = FL.find(f => f.id === id);
+    if (exact) return exact.id;
+    const s = String(id).trim();
+    const exactStr = FL.find(f => String(f.id) === s || String(f.id).toLowerCase() === s.toLowerCase());
+    if (exactStr) return exactStr.id;
+    const m = s.match(/^L?(\d+)$/i);
+    if (m) {
+      const n = String(parseInt(m[1], 10));
+      const byNum = FL.find(f => String(f.id) === n || String(f.id).toLowerCase() === ('l'+n));
+      if (byNum) return byNum.id;
+    }
+    return FL[0] ? FL[0].id : id;
+  };
+  const floorOf = id => FL.find(f => String(f.id) === String(id)) || FL.find(f => String(f.id) === String(resolveFloorId(id))) || FL[0];
+  const state = { floor: firstFloorId(), selected: null, start: { floor: firstFloorId(), entrance: true }, picking: false, avoidStairs: false, routeMode: 'any', preferredConnectorId: null,
+                  blocked: new Set(), route: null, step: 0, view: null, query: '', connSel: null };
+  try {
+    const saved = JSON.parse(localStorage.getItem('mallnav') || '{}');
+    if (saved.blocked) state.blocked = new Set(saved.blocked);
+    if (saved.start && typeof saved.start === 'object') {
+      state.start = { ...saved.start };
+      if (state.start.floor != null) state.start.floor = resolveFloorId(state.start.floor);
+    }
+    if (saved.routeMode) state.routeMode = saved.routeMode;
+    if (saved.avoidStairs && !saved.routeMode) state.routeMode = 'lift';
+    if (saved.preferredConnectorId) state.preferredConnectorId = saved.preferredConnectorId;
+  } catch (e) {}
+  const save = () => { try { localStorage.setItem('mallnav', JSON.stringify({ blocked: [...state.blocked], start: state.start, routeMode: state.routeMode, preferredConnectorId: state.preferredConnectorId })); } catch (e) {} };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const centroid = p => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
+  const bbox = p => { const xs = p.map(q => q[0]), ys = p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  const pts = (poly) => poly.map(p => p[0] + ',' + SY(p[1])).join(' ');
+  function pip(x, y, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
 
-        // pick a floor that exists
-        const floorsInData = [...new Set(getFeatures().map(f => f.properties && f.properties.floor).filter(Boolean))];
-        const preferred = (data.properties && data.properties.defaultFloor) || state.floor;
-        state.floor = floorsInData.includes(preferred) ? preferred : (floorsInData.includes('L2') ? 'L2' : (floorsInData[0] || 'L2'));
-        document.querySelectorAll('.floor-btn[data-floor]').forEach(b => b.classList.toggle('active', b.dataset.floor === state.floor));
+  /* ---------- glyphs (drawn in a 0..10 box) ---------- */
+  const GLYPH = {
+    stairs: '<path d="M2 8h2.2V6h2.2V4h2.2V2" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    escalator: '<path d="M2 8l6-6M5.2 2H8v2.8" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    lift: '<rect x="2" y="1.8" width="6" height="6.4" rx=".8" fill="none" stroke="#fff" stroke-width=".9"/><path d="M5 2.6l1.3 1.7H3.7zM5 7.4L3.7 5.7h2.6z" fill="#fff"/>',
+    wc: '<circle cx="3.6" cy="2.6" r=".9" fill="#fff"/><circle cx="6.8" cy="2.6" r=".9" fill="#fff"/><path d="M2.8 4h1.6v3.6H3.9V9H3.3V7.6H2.8zM6 4h1.6l.6 3.6h-.5V9h-.5V7.6H6z" fill="#fff"/>',
+    entrance: '<path d="M2.5 5h5M5.5 2.8L7.7 5 5.5 7.2" fill="none" stroke="#fff" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>',
+    shop: '<path d="M2 4l.8-2h4.4L8 4v.6H2zM2.6 5v3h4.8V5" fill="none" stroke="#6d4aff" stroke-width=".7" stroke-linejoin="round"/>'
+  };
+  const FCOLOR = { stairs: '#5b5870', escalator: '#2f2a45', lift: '#2f2a45', wc: '#1f6fd9', entrance: '#6b6880' };
+  function icon(type, x, y, size, extra) {
+    const s = size / 10;
+    return `<g transform="translate(${x - size / 2},${SY(y) - size / 2}) scale(${s})" ${extra || ''}><rect width="10" height="10" rx="2.4" fill="${FCOLOR[type]}"/>${GLYPH[type]}</g>`;
+  }
 
-        render();
-        statusText.textContent = `Loaded ${file.name} (${getFeatures().length} features)`;
-      } catch (err) {
-        console.error(err);
-        statusText.textContent = 'Upload failed: ' + (err && err.message ? err.message : 'invalid file');
-        alert('Could not load file: ' + (err && err.message ? err.message : 'invalid file'));
-      } finally {
-        uploadInput.value = '';
-      }
+  /* ---------- floors panel ---------- */
+  function thumbSVG(f) {
+    return `<svg viewBox="-2 -2 124 84" aria-hidden="true"><rect x="0" y="0" width="120" height="80" fill="#f6f0dc" stroke="#cfc6a8" stroke-width="1.5"/>` +
+      f.voids.map(v => `<polygon points="${pts(v)}" fill="#cfe8d6"/>`).join('') +
+      f.stores.map(s => `<polygon points="${pts(s.polygon)}" fill="#cbbdff" stroke="#6d4aff" stroke-width="1"/>`).join('') + '</svg>';
+  }
+  function renderFloors() {
+    const touched = new Set(state.route && state.route.ok ? state.route.legs.map(l => l.floor) : []);
+    $('floors').innerHTML = '<h2>Mall Floors</h2>' + [...FL].reverse().map(f =>
+      `<button class="floor" data-f="${f.id}" aria-current="${f.id === state.floor}">
+         <span class="thumb">${thumbSVG(f)}</span>
+         <span><b>${esc(f.label)}</b><span class="sub">${esc(f.subtitle || '')}</span></span>
+         <span class="dot"></span>${touched.has(f.id) ? '<span class="badge">route</span>' : ''}</button>`).join('');
+    $('floors').querySelectorAll('.floor').forEach(b => b.onclick = () => setFloor(+b.dataset.f));
+  }
+
+  /* ---------- map ---------- */
+  const svg = $('map');
+  function fit() { state.view = { x: -8, y: -8, w: W + 16, h: H + 16 }; applyView(); }
+  function applyView() { const v = state.view; svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); }
+  function zoom(k, cx, cy) {
+    const v = state.view, r = svg.getBoundingClientRect();
+    const px = cx == null ? v.x + v.w / 2 : v.x + (cx - r.left) / r.width * v.w, py = cy == null ? v.y + v.h / 2 : v.y + (cy - r.top) / r.height * v.h;
+    const nw = Math.min(W * 2, Math.max(14, v.w * k)), s = nw / v.w;
+    state.view = { x: px - (px - v.x) * s, y: py - (py - v.y) * s, w: nw, h: v.h * s }; applyView();
+  }
+  function chevrons(points) {
+    let out = '', acc = 0; const gap = 7;
+    for (let i = 1; i < points.length; i++) {
+      const [x0, y0] = points[i - 1], [x1, y1] = points[i]; const L = Math.hypot(x1 - x0, y1 - y0), ang = Math.atan2(SY(y1) - SY(y0), x1 - x0) * 180 / Math.PI;
+      let d = gap - acc; while (d < L) { const t = d / L, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
+        out += `<path d="M-.7 -.7L.7 0L-.7 .7" transform="translate(${x},${SY(y)}) rotate(${ang})" fill="none" stroke="#fff" stroke-width=".45" stroke-linecap="round" stroke-linejoin="round"/>`; d += gap; }
+      acc = (acc + L) % gap;
+    }
+    return out;
+  }
+  function renderMap() {
+    const f = floorOf(state.floor) || FL[0];
+    if (!f) return;
+    state.floor = f.id;
+    const q = state.query.trim().toLowerCase();
+    let h = `<rect x="-60" y="-60" width="240" height="200" fill="#f8f8fc"/>
+      <rect x="-1" y="-1" width="${W + 2}" height="${H + 2}" rx="3" fill="#fff" stroke="#c9c4de" stroke-width=".6"/>
+      <rect x="0" y="0" width="${W}" height="${H}" rx="2.4" fill="#f6f0dc" stroke="#b9b29a" stroke-width=".5"/>`;
+    f.voids.forEach(v => { h += `<polygon points="${pts(v)}" fill="#cfe8d6" stroke="#9bc7a8" stroke-width=".4"/>`; });
+    f.stores.forEach(s => {
+      const [x0, y0, x1, y1] = bbox(s.polygon), w = x1 - x0, cx = (x0 + x1) / 2, cy = SY((y0 + y1) / 2);
+      const sel = state.selected && state.selected.floor === f.id && state.selected.id === s.id;
+      const dest = state.route && state.route.ok && sel;
+      const dim = q && !(s.name.toLowerCase().includes(q) || (s.code || '').toLowerCase().includes(q));
+      const fs = Math.min(1.55, (w - 1.2) / (s.name.length * 0.62));
+      h += `<g class="store${dim ? ' dim' : ''}" data-id="${s.id}">
+        <polygon points="${pts(s.polygon)}" fill="${sel ? '#7b5cff' : '#e3dcff'}" stroke="${sel ? '#4b2fd4' : '#6d4aff'}" stroke-width="${sel ? .7 : .35}"/>
+        <g transform="translate(${cx - 1.7},${cy - 5.1}) scale(.34)" opacity="${sel ? 1 : .9}">${sel ? GLYPH.shop.replace(/#6d4aff/g, '#fff') : GLYPH.shop}</g>
+        <text x="${cx}" y="${cy - .2}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${sel ? '#fff' : '#1d1a2b'}">${esc(s.name)}</text>
+        <text x="${cx}" y="${cy + 1.7}" text-anchor="middle" font-size="1.05" fill="${sel ? '#e6deff' : '#6d4aff'}">${esc(s.code || '')}</text></g>`;
     });
-
-    function normalizeGeoJSON(json) {
-      if (!json) return null;
-      // Accept a FeatureCollection directly
-      if (json.type === 'FeatureCollection' && Array.isArray(json.features)) return json;
-      // Accept a single Feature
-      if (json.type === 'Feature' && json.geometry) {
-        return { type: 'FeatureCollection', properties: {}, features: [json] };
-      }
-      // Accept an array of features
-      if (Array.isArray(json)) {
-        return { type: 'FeatureCollection', properties: {}, features: json.filter(f => f && f.type === 'Feature') };
-      }
-      // Accept {features:[...]} without type
-      if (Array.isArray(json.features)) {
-        return { type: 'FeatureCollection', properties: json.properties || {}, features: json.features };
-      }
-      return null;
+    (f.wc || []).forEach(c => { h += icon('wc', c.x, c.y, 3.6); });
+    if (f.entrance) h += icon('entrance', f.entrance.x, f.entrance.y, 3.6);
+    f.connectors.forEach(c => {
+      const bl = state.blocked.has(f.id + '|' + c.id) || state.blocked.has(c.id), sel = state.connSel && state.connSel.id === c.id && state.connSel.floor === f.id;
+      h += `<g class="conn" data-id="${c.id}" style="cursor:pointer">${icon(c.type, c.x, c.y, 3.8)}${sel ? `<circle cx="${c.x}" cy="${SY(c.y)}" r="3" fill="none" stroke="#6d4aff" stroke-width=".4"/>` : ''}
+        <text x="${c.x}" y="${SY(c.y) + 3.9}" text-anchor="middle" font-size=".95" fill="#4a4660">${esc(c.id.replace(/_/g, ' '))}</text>`;
+      if (bl) h += `<circle cx="${c.x}" cy="${SY(c.y)}" r="2" fill="#e5484d" stroke="#fff" stroke-width=".3"/><path d="M${c.x - .8} ${SY(c.y) - .8}l1.6 1.6m0 -1.6l-1.6 1.6" stroke="#fff" stroke-width=".4" stroke-linecap="round"/>
+        <rect x="${c.x - 6}" y="${SY(c.y) - 7}" width="12" height="2.6" rx="1.3" fill="#e5484d"/><text x="${c.x}" y="${SY(c.y) - 5.2}" text-anchor="middle" font-size="1.05" fill="#fff" font-weight="700">Maintenance</text>`;
+      h += '</g>';
+    });
+    if (state.route && state.route.ok) state.route.legs.filter(l => l.floor === f.id).forEach(l => {
+      const d = 'M' + l.points.map(p => p[0] + ' ' + SY(p[1])).join('L');
+      h += `<path class="route-under" d="${d}"/><path class="route-line" d="${d}"/>${chevrons(l.points)}`;
+    });
+    if (state.selected && state.selected.floor === f.id && state.route && state.route.ok) {
+      const s = f.stores.find(x => x.id === state.selected.id); if (s) { const [cx] = centroid(s.polygon), top = bbox(s.polygon)[3];
+        h += `<g transform="translate(${cx},${SY(top) - 1.6})"><path d="M0 4.2C-2.6 1.2-2.6-2 0-2s2.6 3.2 0 6.2z" fill="#e5484d" stroke="#fff" stroke-width=".35" transform="translate(0,-.4) scale(1.3)"/><circle cy="-1.2" r=".9" fill="#fff"/></g>`; }
     }
-
-    // Export
-    document.getElementById('exportBtn').addEventListener('click', exportGeoJSON);
-    function exportGeoJSON() {
-      if (!state.data) return;
-      const out = JSON.stringify(state.data, null, 2);
-      const blob = new Blob([out], { type: 'application/geo+json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'mall-floorplan.geojson';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      statusText.textContent = 'GeoJSON exported';
+    // start marker
+    const st = state.start; let sp = null;
+    if (st.floor === f.id) {
+      if (st.entrance && f.entrance) sp = [f.entrance.x, f.entrance.y];
+      else if (st.storeId) { const s = f.stores.find(x => x.id === st.storeId); if (s) sp = centroid(s.polygon); }
+      else if (st.x != null) sp = [st.x, st.y];
     }
-
-    const exportDirBtn = document.getElementById('exportDirBtn');
-    if (exportDirBtn) exportDirBtn.addEventListener('click', exportDirectoryZip);
-    async function exportDirectoryZip() {
-      if (!state.data) return;
-      statusText.textContent = 'Building directory zip...';
-      try {
-        let viewerHtml = '';
-        try {
-          const r = await fetch('./mall.html', { cache: 'no-store' });
-          if (r.ok) viewerHtml = await r.text();
-        } catch {}
-        if (!viewerHtml) viewerHtml = document.documentElement.outerHTML;
-        const dataJson = JSON.stringify(state.data);
-        const injected = viewerHtml.replace(
-          /const SAMPLE_DATA = [\s\S]*?;\n\n\s*\/\/ -------------------- STATE --------------------/,
-          `const SAMPLE_DATA = ${dataJson};\n\n    // -------------------- STATE --------------------`
-        );
-        const finalHtml = injected !== viewerHtml ? injected : viewerHtml;
-        const zip = new JSZip();
-        zip.file('index.html', finalHtml);
-        zip.file('mall-data.geojson', JSON.stringify(state.data, null, 2));
-        zip.file('README.txt', 'Mall Directory Export\n\nOpen index.html in a browser, or serve this folder with any static web server.\nThe viewer loads mall-data.geojson from the same folder.\n');
-        const blob = await zip.generateAsync({ type: 'blob' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url; a.download = 'mall-directory-site.zip';
-        document.body.appendChild(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        statusText.textContent = 'Directory zip exported';
-      } catch (err) {
-        console.error(err);
-        statusText.textContent = 'Export failed: ' + (err.message || err);
+    if (sp) h += `<g transform="translate(${sp[0]},${SY(sp[1])})"><circle r="1.9" fill="#1d6bf3" fill-opacity=".22"/><circle r="1" fill="#1d6bf3" stroke="#fff" stroke-width=".35"/>
+      <rect x="-5" y="-5.3" width="10" height="2.6" rx="1.3" fill="#1d6bf3"/><text y="-3.45" text-anchor="middle" font-size="1.15" fill="#fff" font-weight="700">You are here</text></g>`;
+    svg.innerHTML = h;
+    svg.querySelectorAll('.store').forEach(g => g.onclick = e => { if (state.dragMoved) return; if (state.picking) return; selectStore(f.id, g.dataset.id); });
+    svg.querySelectorAll('.conn').forEach(g => g.onclick = e => { if (state.dragMoved) return; e.stopPropagation(); state.connSel = { floor: f.id, id: g.dataset.id }; state.selected = null; renderAll(); });
+    $('mh1').textContent = f.label; $('mh2').textContent = f.subtitle || '';
+    svg.classList.toggle('picking', state.picking);
+    let hint = state.picking ? 'Click anywhere on this floor to set your location (Esc to cancel)' : 'Scroll to zoom · drag to pan · click a store';
+    if (!state.picking && state.route && state.route.ok) {
+      const step = state.route.steps[state.step];
+      if (step && String(step.floor) !== String(f.id)) {
+        hint = `Showing ${f.label}. Current route step is on ${floorOf(step.floor).label} — use Next/Previous or "Show on map".`;
+      } else {
+        const hasOther = state.route.steps.some(st => String(st.floor) !== String(f.id));
+        if (hasOther) hint = `Showing ${f.label} route segment. This route also continues on other floors — use Next/Previous.`;
       }
     }
+    $('hint').textContent = hint;
+  }
 
-
-    // -------------------- LOAD / INIT --------------------
-    function getFloorsFromData() {
-      const set = new Set(['L1','L2','L3']);
-      for (const f of getFeatures()) { if (f.properties && f.properties.floor) set.add(String(f.properties.floor)); }
-      return Array.from(set).sort((a,b)=>a.localeCompare(b, undefined, {numeric:true}));
+  /* pan / zoom / pick */
+  let drag = null;
+  svg.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, v: { ...state.view } }; state.dragMoved = false; svg.setPointerCapture(e.pointerId); });
+  svg.addEventListener('pointermove', e => {
+    if (!drag) return; const r = svg.getBoundingClientRect(), dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) state.dragMoved = true;
+    if (state.dragMoved) { const sc = Math.max(drag.v.w / r.width, drag.v.h / r.height); state.view = { ...drag.v, x: drag.v.x - dx * sc, y: drag.v.y - dy * sc }; applyView(); }
+  });
+  svg.addEventListener('pointerup', e => {
+    const wasDrag = state.dragMoved; drag = null;
+    if (state.picking && !wasDrag) {
+      const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse());
+      setStart(p.x, H - p.y);
     }
+    setTimeout(() => state.dragMoved = false, 0);
+  });
+  svg.addEventListener('wheel', e => { e.preventDefault(); zoom(e.deltaY > 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
+  $('zin').onclick = () => zoom(1 / 1.25); $('zout').onclick = () => zoom(1.25); $('zfit').onclick = fit;
+  window.addEventListener('keydown', e => { if (e.key === 'Escape' && state.picking) { state.picking = false; renderAll(); } });
 
-    function rebuildFloorSwitcher() {
-      const wrap = document.querySelector('.floor-switcher');
-      if (!wrap) return;
-      const fs = getFloorsFromData();
-      wrap.innerHTML = '';
-      fs.forEach(floor => {
-        const btn = document.createElement('button');
-        btn.className = 'floor-btn' + (floor === state.floor ? ' active' : '');
-        btn.dataset.floor = floor;
-        btn.textContent = floor;
-        btn.addEventListener('click', () => setFloor(floor));
-        wrap.appendChild(btn);
-      });
+  /* ---------- actions ---------- */
+  function setFloor(id) { state.floor = id; renderAll(); fit(); }
+  function selectStore(fid, id) { const rf = resolveFloorId(fid); state.selected = { floor: rf, id: String(id) }; state.connSel = null; state.route = null; state.floor = rf; renderAll(); }
+  function setStart(x, y) {
+    const f = floorOf(state.floor); const hit = f.stores.find(s => pip(x, y, s.polygon));
+    state.start = hit ? { floor: f.id, storeId: hit.id } : { floor: f.id, x, y };
+    state.picking = false; save(); toast('Location set on ' + f.label); if (state.route) doRoute(); else renderAll();
+  }
+  function doRoute() {
+    if (!state.selected) return;
+    const from = { ...state.start, floor: resolveFloorId(state.start.floor) };
+    const to = { floor: resolveFloorId(state.selected.floor), storeId: state.selected.id };
+    const fromFloor = floorOf(from.floor); const toFloor = floorOf(to.floor);
+    if (fromFloor) from.floor = fromFloor.id;
+    if (toFloor) to.floor = toFloor.id;
+    const blocked = new Set(state.blocked);
+    const mode = state.routeMode || 'any';
+    if (state.preferredConnectorId) {
+      // Specific connector choice overrides type preference.
+      for (const fl of FL) for (const c of (fl.connectors || [])) {
+        if (String(c.id) !== String(state.preferredConnectorId)) blocked.add(fl.id + '|' + c.id);
+      }
+    } else if (mode === 'stairs' || mode === 'escalator' || mode === 'lift') {
+      for (const fl of FL) for (const c of (fl.connectors || [])) {
+        if (mode === 'stairs' && c.type !== 'stairs') blocked.add(fl.id + '|' + c.id);
+        if (mode === 'escalator' && c.type !== 'escalator') blocked.add(fl.id + '|' + c.id);
+        if (mode === 'lift' && c.type !== 'lift') blocked.add(fl.id + '|' + c.id);
+      }
     }
+    const res = router.route({ from, to, avoidStairs: mode === 'lift' && !state.preferredConnectorId, blocked: [...blocked] });
+    state.route = res; state.step = 0;
+    if (res.ok) { const s = res.steps[0]; if (s) state.floor = resolveFloorId(s.floor); fit(); }
+    renderAll();
+  }
+  function goStep(i) { const r = state.route; if (!r || !r.ok) return; state.step = Math.max(0, Math.min(r.steps.length - 1, i)); const s = r.steps[state.step]; state.floor = resolveFloorId(s.floor); renderAll(); fit(); }
+  const TYPE_IC = { start: '●', walk: '→', vertical: '⇅', arrive: '⚑' };
 
-    function scheduleProjectSave(reason) {
-      if (!state.projectId) return;
-      clearTimeout(state.saveTimer);
-      statusText.textContent = `Saving (${reason})...`;
-      state.saveTimer = setTimeout(saveProjectDirectory, 1000);
-    }
-    async function saveProjectDirectory() {
-      if (!state.projectId || !state.data) return;
-      try {
-        const r = await fetch(`/api/projects/${encodeURIComponent(state.projectId)}`, {
-          method: 'PUT', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ directory: state.data, lastView: 'directory' })
+  /* ---------- details panel ---------- */
+  function renderDetails() {
+    const d = $('details'), sf = floorOf(state.start.floor);
+    const startName = state.start.entrance ? `Entrance (${sf.label})`
+      : state.start.storeId ? (() => { const ss = sf.stores.find(s => s.id === state.start.storeId); return (ss ? ss.name : 'Store') + ` (${sf.label})`; })()
+      : `Map point (${sf.label})`;
+    const sel = state.selected && floorOf(state.selected.floor).stores.find(s => s.id === state.selected.id);
+    const destName = sel ? `${sel.name} (${floorOf(state.selected.floor).label})` : 'Select a store on the map or search';
+    let h = `
+      <div class="eyebrow">Directions</div>
+      <div class="routebox">
+        <div class="kv"><span class="muted">From</span><b>${esc(startName)}</b></div>
+        <div class="kv"><span class="muted">To</span><b>${esc(destName)}</b></div>
+        ${state.preferredConnectorId ? `<div class="kv"><span class="muted">Via</span><b>${esc(String(state.preferredConnectorId).replace(/_/g,' '))} <button id="clearConnTop" style="margin-left:8px;border:0;background:none;color:#4f46e5;cursor:pointer;font:inherit;padding:0">Clear</button></b></div>` : ''}
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn ${state.picking ? 'primary' : ''}" id="setLoc">${state.picking ? 'Click map to set start…' : 'Set my location'}</button>
+        ${state.start.entrance ? '' : '<button class="btn" id="useEnt">Use entrance</button>'}
+      </div>`;
+    if (state.connSel) {
+      const f = floorOf(state.connSel.floor), c = f.connectors.find(x => x.id === state.connSel.id);
+      const bl = state.blocked.has(f.id + '|' + c.id);
+      const preferred = String(state.preferredConnectorId || '') === String(c.id);
+      h += `<div class="sec"><div class="eyebrow">Connector</div><h3 style="margin-top:6px">${esc(c.type[0].toUpperCase() + c.type.slice(1))} ${esc(c.id.replace(/^[A-Z]+_/, ''))}</h3>
+        <p class="muted" style="margin:8px 0 12px">${esc(f.label)}. Same ID on other floors is the same shaft.</p>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button class="btn ${preferred ? 'primary' : ''}" id="useConn">${preferred ? 'Using this connector' : 'Use this connector'}</button>
+          ${preferred ? '<button class="btn" id="clearConn">Clear choice</button>' : ''}
+          <button class="btn ${bl ? '' : 'danger'}" id="blk">${bl ? 'Reopen path' : 'Block for maintenance'}</button>
+        </div></div>`;
+    } else if (sel) {
+      const f = floorOf(state.selected.floor);
+      h += `<div class="sec"><div class="eyebrow">Destination</div><h3 style="margin-top:6px">${esc(sel.name)}</h3>
+        <div class="sub">${esc(f.label)}${f.subtitle ? ' · ' + esc(f.subtitle) : ''}${sel.code ? ' · Unit ' + esc(sel.code) : ''}</div>
+        <div class="pills">
+          <span class="pill">${esc(sel.code || 'No unit code')}</span>
+          <span class="pill">${esc(f.label)}</span>
+          <span class="pill good">Open 10:00–22:00</span>
+        </div>
+        <div style="margin-top:12px">
+          <label class="muted small" for="routeMode" style="display:block;margin-bottom:6px;font-weight:600">Route preference</label>
+          <select id="routeMode">
+            <option value="any" ${state.routeMode==='any'?'selected':''}>Fastest (any)</option>
+            <option value="lift" ${state.routeMode==='lift'?'selected':''}>Elevator / lift only</option>
+            <option value="stairs" ${state.routeMode==='stairs'?'selected':''}>Stairs only</option>
+            <option value="escalator" ${state.routeMode==='escalator'?'selected':''}>Escalator only</option>
+          </select>
+        </div>
+        <div class="row" style="margin-top:14px"><button class="btn primary" id="go">Get directions</button><button class="btn" id="clear">Clear</button></div>`;
+      if (state.route && !state.route.ok) h += `<p style="margin-top:12px;color:#b42318;background:#fef3f2;border:1px solid #fecdca;padding:10px 12px;border-radius:10px">${esc(state.route.reason)}</p>`;
+      if (state.route && state.route.ok) {
+        const legs = [];
+        let current = null;
+        state.route.steps.forEach((s2, i) => {
+          const legType = s2.type === 'vertical' ? 'Floor change' : (s2.type === 'arrive' ? 'Arrival' : (current && current.type === 'Walk' ? null : 'Walk'));
+          if (s2.type === 'vertical') { legs.push({ type: 'Floor change', steps: [{...s2, _i:i}] }); current = null; return; }
+          if (!current || current.type !== 'Walk') { current = { type: 'Walk', steps: [] }; legs.push(current); }
+          current.steps.push({ ...s2, _i: i });
         });
-        const j = await r.json().catch(()=> ({}));
-        if (!r.ok) throw new Error(j.detail || 'Save failed');
-        statusText.textContent = 'Saved to project';
-      } catch (err) {
-        console.warn(err);
-        statusText.textContent = 'Save failed: ' + (err.message || err);
-      }
-    }
-
-    async function loadData() {
-      const params = new URLSearchParams(location.search);
-      const projectId = params.get('project') || localStorage.getItem('cad2map_last_project_id');
-
-      // Priority 1: project from disk (source of truth)
-      if (projectId && params.get('project')) {
-        try {
-          const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/directory.geojson`, { cache: 'no-store' });
-          if (res.ok) {
-            const json = await res.json();
-            if (json && json.type === 'FeatureCollection' && Array.isArray(json.features)) {
-              state.data = json;
-              state.projectId = projectId;
-              localStorage.setItem('cad2map_last_project_id', projectId);
-              const link = document.getElementById('editSourceLink');
-              if (link) { link.href = `/static/index.html?project=${encodeURIComponent(projectId)}&review=1`; link.style.display = 'inline-flex'; }
-              statusText.textContent = 'Loaded project directory';
-            }
-          }
-        } catch (err) { console.warn('Project load failed', err); }
-      }
-
-      // Priority 2: built directory passed from CAD-to-Map via localStorage
-      if (!state.data) {
-        try {
-          if (params.get('source') === 'built') {
-            const raw = localStorage.getItem('cad2map_directory_geojson');
-            if (raw) {
-              const json = JSON.parse(raw);
-              if (json && json.type === 'FeatureCollection' && Array.isArray(json.features)) {
-                state.data = json;
-                statusText.textContent = 'Loaded built directory from CAD-to-Map';
-              }
-            }
-          }
-        } catch (err) { console.warn('Built data load failed', err); }
-      }
-
-      // Priority 3: localStorage last project (refresh case)
-      if (!state.data && projectId) {
-        try {
-          const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/directory.geojson`, { cache: 'no-store' });
-          if (res.ok) {
-            const json = await res.json();
-            if (json && json.type === 'FeatureCollection' && Array.isArray(json.features)) {
-              state.data = json;
-              state.projectId = projectId;
-              const link = document.getElementById('editSourceLink');
-              if (link) { link.href = `/static/index.html?project=${encodeURIComponent(projectId)}&review=1`; link.style.display = 'inline-flex'; }
-              statusText.textContent = 'Loaded last project directory';
-            }
-          }
-        } catch (err) { console.warn('Last project load failed', err); }
-      }
-
-      // Priority 4: load from mall-data.geojson file
-      if (!state.data) {
-        try {
-          const res = await fetch('./mall-data.geojson', { cache: 'no-store' });
-          if (!res.ok) throw new Error('HTTP ' + res.status);
-          const json = await res.json();
-          if (!json || json.type !== 'FeatureCollection' || !Array.isArray(json.features)) {
-            throw new Error('Invalid GeoJSON');
-          }
-          state.data = json;
-          statusText.textContent = 'Loaded mall-data.geojson';
-        } catch (err) {
-          console.warn('Could not load mall-data.geojson, using embedded sample data.', err);
-          state.data = JSON.parse(JSON.stringify(SAMPLE_DATA));
-          statusText.textContent = 'Loaded embedded sample data';
+        const floorsInRoute = [];
+        state.route.steps.forEach(s2 => { const fid = String(s2.floor); if (!floorsInRoute.includes(fid)) floorsInRoute.push(fid); });
+        h += `<div class="sec"><div class="eyebrow">Route</div><div class="sub" style="margin-bottom:10px">${state.route.steps.length} steps · ${legs.length} segments</div>`;
+        if (floorsInRoute.length > 1) {
+          h += `<div style="margin:0 0 10px;padding:10px 12px;background:#f8fafc;border:1px solid #e5e7eb;border-radius:10px;font-size:12px;color:#475467">
+            This route crosses floors. The map shows one floor at a time — use <b>Next/Previous</b> or click a segment below to see that floor's path.
+            <div class="row" style="margin-top:8px;gap:6px;flex-wrap:wrap">${floorsInRoute.map(fid => { const ff=floorOf(fid); const active=String(state.floor)===String(ff.id); return `<button class="btn" data-floorjump="${esc(String(ff.id))}" style="padding:6px 10px;${active?'border-color:#4f46e5;color:#4f46e5;background:#eef2ff':''}">${esc(ff.label)}</button>`; }).join('')}</div>
+          </div>`;
         }
+        legs.forEach((leg, li) => {
+          const legFloor = leg.steps[0] ? floorOf(leg.steps[0].floor) : null;
+          h += `<div style="margin:10px 0 6px;display:flex;align-items:center;justify-content:space-between;gap:8px"><span style="font-size:11px;font-weight:800;letter-spacing:.06em;color:#6b7280;text-transform:uppercase">Leg ${li+1}: ${esc(leg.type)}</span>${legFloor ? `<button class="btn" data-floorjump="${esc(String(legFloor.id))}" style="padding:4px 8px;font-size:11px">Show ${esc(legFloor.label)}</button>` : ''}</div>`;
+          h += `<ol class="steps">` + leg.steps.map((s2) => `<li class="step ${s2._i === state.step ? 'active' : ''}" data-i="${s2._i}"><span class="n">${s2._i + 1}</span><span class="t"><div>${esc(s2.text)}</div><div class="m">${esc(floorOf(s2.floor).label)}</div></span></li>`).join('') + `</ol>`;
+        });
+        h += `<div class="row" style="margin-top:12px"><button class="btn" id="prev">Previous</button><button class="btn primary" id="next">Next step</button></div></div>`;
       }
-
-      // ensure all store features have required props
-      for (const f of getFeatures()) {
-        if (f.properties && f.properties.kind === 'store') {
-          f.properties.hours = f.properties.hours || '10:00 AM - 10:00 PM';
-          f.properties.color = f.properties.color || '#E6DEFA';
-        }
-      }
-
-      const defaultFloor = (state.data && state.data.properties && state.data.properties.defaultFloor) || 'L2';
-      const fs = getFloorsFromData();
-      state.floor = fs.includes(defaultFloor) ? defaultFloor : (fs[0] || 'L2');
-      rebuildFloorSwitcher();
-      render();
-      const storeCount = getFeatures().filter(f => f.properties && f.properties.kind === 'store').length;
-      if (storeCount > 0) statusText.textContent = `${storeCount} stores found`;
+      h += `</div>`;
+    } else {
+      h += `<div class="sec"><div class="empty"><div class="eyebrow">Destination</div><h3>No store selected</h3><p>Click a store on the map or use search to choose a destination. Then press <b>Get directions</b>.</p></div></div>`;
     }
+    const projectLink = projectId ? `/static/index.html?project=${encodeURIComponent(projectId)}&review=1` : '/static/index.html?review=1';
+    h += `<div class="sec" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+      <div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <a class="btn" href="${projectLink}" onclick="if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey){window.location.href=this.href;return false;}" style="text-decoration:none;display:inline-flex;align-items:center">Upload new CAD</a>
+        ${projectId ? `<small style="color:var(--muted)">Project: ${esc(projectId)}</small>` : ''}
+      </div>
+    </div>`;
+    d.innerHTML = h;
+    const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
+    on('setLoc', () => { state.picking = !state.picking; renderAll(); });
+    on('useEnt', () => { state.start = { floor: firstFloorId(), entrance: true }; save(); if (state.route) doRoute(); else renderAll(); });
+    on('go', doRoute); on('clear', () => { state.selected = null; state.route = null; renderAll(); });
+    on('prev', () => goStep(state.step - 1)); on('next', () => goStep(state.step + 1));
+    on('blk', () => { const k = state.connSel.floor + '|' + state.connSel.id; state.blocked.has(k) ? state.blocked.delete(k) : state.blocked.add(k); save(); renderAll(); if (state.selected && state.route) doRoute(); });
+    on('useConn', () => { const id = state.connSel.id; state.preferredConnectorId = (String(state.preferredConnectorId) === String(id)) ? null : id; save(); if (state.selected) doRoute(); else renderAll(); });
+    on('clearConn', () => { state.preferredConnectorId = null; save(); if (state.selected) doRoute(); else renderAll(); });
+    on('clearConnTop', () => { state.preferredConnectorId = null; save(); if (state.selected) doRoute(); else renderAll(); });
+    const rm = $('routeMode'); if (rm) rm.onchange = () => { state.routeMode = rm.value; state.avoidStairs = state.routeMode === 'lift'; save(); if (state.route) doRoute(); };
+    d.querySelectorAll('ol.steps [data-i], ol.steps li[data-i]').forEach(b => b.onclick = () => goStep(+b.dataset.i));
+    d.querySelectorAll('[data-floorjump]').forEach(b => b.onclick = () => { state.floor = resolveFloorId(b.dataset.floorjump); renderAll(); fit(); });
+  }
 
-    // Keyboard escape to clear selection
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') clearSelection();
-      if ((e.key === '+' || e.key === '=') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); zoomAtCenter(1.18); }
-      if ((e.key === '-' ) && (e.ctrlKey || e.metaKey)) { e.preventDefault(); zoomAtCenter(1/1.18); }
-      if (e.key === '0' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); resetView(); }
-    });
+  /* ---------- search ---------- */
+  const q = $('q'), box = $('results');
+  q.addEventListener('input', () => {
+    state.query = q.value; const t = q.value.trim().toLowerCase();
+    if (!t) { box.hidden = true; renderMap(); return; }
+    const hits = []; FL.forEach(f => f.stores.forEach(s => { if (s.name.toLowerCase().includes(t) || (s.code || '').toLowerCase().includes(t)) hits.push([f, s]); }));
+    box.innerHTML = hits.length ? hits.slice(0, 12).map(([f, s]) => `<button data-f="${esc(String(f.id))}" data-s="${esc(String(s.id))}"><span>${esc(s.name)}</span><small>${esc(s.code || '')} &middot; ${esc(f.label)}</small></button>`).join('') : '<div class="empty" style="padding:12px">No match</div>';
+    box.hidden = false; box.querySelectorAll('button[data-f]').forEach(b => b.onclick = () => { box.hidden = true; q.value = ''; state.query = ''; selectStore(b.dataset.f, b.dataset.s); fit(); });
+    renderMap();
+  });
+  document.addEventListener('click', e => { if (!e.target.closest('.search')) box.hidden = true; });
 
-    // Initial render (empty) then load
-    applyTransform();
-    loadData();
-  })();
-  </script>
+  function renderAll() { renderFloors(); renderMap(); renderDetails(); }
+  // keep topnav CAD link pointed at current project
+  try { const cadLink = document.querySelector('.topnav a[href*="index.html"]'); if (cadLink) cadLink.href = projectId ? `/static/index.html?project=${encodeURIComponent(projectId)}&review=1` : '/static/index.html?review=1'; } catch(e) {}
+  window.addEventListener('resize', () => applyView());
+  fit(); renderAll();
+  const statusEl = $('modelStatus');
+  if (statusEl) {
+    if (projectId && modelSource === 'project-model') statusEl.textContent = 'Project loaded. Search a store or click the map to start.';
+    else if (projectId && modelSource === 'directory-fallback') statusEl.textContent = 'Project loaded with fallback model (source DXF model unavailable).';
+    else if (projectId) statusEl.textContent = 'Project model unavailable — showing sample data.';
+    else statusEl.textContent = 'Sample mall data. Open a project from CAD to Map for real navigation.';
+  }
+  if (projectId && modelSource !== 'project-model') {
+    const msg = modelSource === 'directory-fallback'
+      ? 'Warning: using directory fallback model (source DXF model unavailable). Check project/model build.'
+      : 'Warning: project model unavailable, showing sample data.';
+    toast(msg);
+    console.warn(msg);
+  }
+  window.__mall = { state, router, selectStore, doRoute, setFloor };
+})();
+</script>
 </body>
 </html>
-
-
-
-
-
-
-
-
-

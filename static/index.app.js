@@ -29,6 +29,8 @@
     saveTimer: null,
     lastSavedAt: null,
     projectStoreLayers: [],
+    projectWallLayers: [],
+    imageOverlay: null,
   };
 
   function loadStagedFloors() {
@@ -156,6 +158,7 @@
       if (pl.epsg) $('epsg').value = pl.epsg;
       state.stagedFloors = manifest.stagedFloors || [];
       state.projectStoreLayers = manifest.storeLayerNames || [];
+      state.projectWallLayers = manifest.wallLayerNames || [];
       saveStagedFloors();
       renderFloorList();
       setMode(state.mode);
@@ -404,6 +407,56 @@
 
 
   // -------------------- LAYERS / TAGGING --------------------
+  function pointInPoly(pt, ring) {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1];
+      const xj = ring[j][0], yj = ring[j][1];
+      const intersect = ((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / ((yj - yi) || 1e-12) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function updateFacilityOverlapWarnings() {
+    const box = document.getElementById('layerWarnings');
+    if (!box || !state.data) return;
+    const stores = (state.data.features || []).filter(f => {
+      const p = f.properties || {};
+      return (p._kind === 'store' || p.kind === 'store') && f.geometry && f.geometry.type === 'Polygon';
+    });
+    const facilities = (state.data.features || []).filter(f => {
+      const p = f.properties || {};
+      return (p._kind === 'facility' || p.kind === 'facility') && f.geometry && f.geometry.type === 'Point';
+    });
+    const warnings = [];
+    facilities.forEach(f => {
+      const p = f.properties || {};
+      const pt = f.geometry.coordinates;
+      const floor = p._floor || p.floor || '';
+      for (const s of stores) {
+        const sp = s.properties || {};
+        const sFloor = sp._floor || sp.floor || '';
+        if (floor && sFloor && floor !== sFloor) continue;
+        const ring = (s.geometry.coordinates || [])[0] || [];
+        if (ring.length && pointInPoly(pt, ring)) {
+          const name = p.label || p.name || p.block_name || p.source_block || 'Facility';
+          const storeName = sp.name || sp.unitCode || sp.layer || 'store polygon';
+          warnings.push(`${name} overlaps store polygon (${storeName}${sFloor ? ', ' + sFloor : ''}).`);
+          break;
+        }
+      }
+    });
+    if (warnings.length) {
+      box.style.display = 'block';
+      box.textContent = 'Warning: ' + warnings.slice(0, 6).join(' ');
+      if (warnings.length > 6) box.textContent += ` (+${warnings.length - 6} more)`;
+    } else {
+      box.style.display = 'none';
+      box.textContent = '';
+    }
+  }
+
   function buildLayerList(fc) {
     const box = $('layers');
     box.innerHTML = '';
@@ -429,6 +482,7 @@
       sel.addEventListener('change', ev => { meta.tag = ev.target.value; applyLayerTag(l.name, ev.target.value); });
       box.appendChild(row);
     });
+    updateFacilityOverlapWarnings();
   }
 
   function toggleLayer(name, on) {
@@ -464,6 +518,7 @@
     }
     refreshStyles();
     refreshFeaturePanel();
+    updateFacilityOverlapWarnings();
     setStatus(`Tagged layer "${layerName}" as ${kind}.`);
     scheduleAutoSave('layer tag');
   }
@@ -723,6 +778,30 @@
         highlightPickedLayers(selected);
       });
     });
+    showWallLayerPicker(layers);
+  }
+
+  function showWallLayerPicker(layers) {
+    const box = document.getElementById('wallPicker');
+    const list = document.getElementById('wallPickerList');
+    if (!box || !list || !state.data) return;
+    layers = layers || ((state.data.cad && state.data.cad.layers) || []);
+    const saved = (state.projectWallLayers || []);
+    const counts = {};
+    (state.data.features || []).forEach(f => { const l=(f.properties&&f.properties.layer)||'0'; counts[l]=(counts[l]||0)+1; });
+    list.innerHTML = layers.map(l => {
+      const checked = saved.includes(l.name) ? 'checked' : '';
+      return `<label style="display:flex;gap:8px;align-items:center;padding:4px 0;font-size:13px">
+        <input type="checkbox" data-pick-wall-layer="${esc(l.name)}" ${checked}>
+        <span class="swatch" style="background:${esc(l.color)}"></span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.name)}</span>
+        <span class="muted">${counts[l.name] || 0} entities</span>
+      </label>`;
+    }).join('') || '<div class="muted">No layers found.</div>';
+    box.style.display = 'block';
+  }
+  function getPickedWallLayers() {
+    return Array.from(document.querySelectorAll('[data-pick-wall-layer]:checked')).map(el => el.getAttribute('data-pick-wall-layer'));
   }
   function getPickedStoreLayers() {
     return Array.from(document.querySelectorAll('[data-pick-store-layer]:checked')).map(el => el.getAttribute('data-pick-store-layer'));
@@ -782,6 +861,7 @@
   async function rebuildFromPickedLayers() {
     const names = getPickedStoreLayers();
     if (!names.length) { setStatus('Select at least one layer.', true); return; }
+    const wallNames = getPickedWallLayers();
     // tag selected layers as stores
     names.forEach(name => {
       const meta = state.layerMeta[name] || (state.layerMeta[name] = {visible:true, tag:'store'});
@@ -791,12 +871,13 @@
       if (cb) cb.value = 'store';
     });
     state.projectStoreLayers = names;
+    state.projectWallLayers = wallNames;
     // remember choice in project
     if (state.projectId) {
       try {
         await fetch(`/api/projects/${encodeURIComponent(state.projectId)}`, {
           method:'PUT', headers:{'Content-Type':'application/json'},
-          body: JSON.stringify({ storeLayerNames: names, converted: state.data, lastView: 'review', name: getProjectName() })
+          body: JSON.stringify({ storeLayerNames: names, wallLayerNames: wallNames, converted: state.data, lastView: 'review', name: getProjectName() })
         });
       } catch (err) { console.warn('Could not save layer choice', err); }
     }
@@ -1000,7 +1081,9 @@
           floor: $('floorName').value.trim() || state.floorName || 'L1',
           stagedFloors: state.stagedFloors,
           converted: state.data || null,
-          name: getProjectName()
+          name: getProjectName(),
+          storeLayerNames: getPickedStoreLayers().length ? getPickedStoreLayers() : (state.projectStoreLayers || []),
+          wallLayerNames: getPickedWallLayers().length ? getPickedWallLayers() : (state.projectWallLayers || [])
         };
         const r = await fetch(`/api/projects/${encodeURIComponent(state.projectId)}/build`, {
           method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
@@ -1062,7 +1145,18 @@
       const div = document.createElement('div');
       div.className = 'floor-item';
       div.innerHTML = `<div><strong>${esc(f.floor)}</strong> <span class="muted">(${f.features.length} features, ${taggedStores} stores, ${taggedFacilities} facilities)</span></div>
-        <button class="danger-link" data-remove-floor="${i}">Remove</button>`;
+        <div style="display:flex;gap:8px;align-items:center">
+          <button class="small" data-rename-floor="${i}">Rename</button>
+          <button class="danger-link" data-remove-floor="${i}">Remove</button>
+        </div>`;
+      div.querySelector('[data-rename-floor]').addEventListener('click', () => {
+        const next = prompt('Floor name:', f.floor);
+        if (!next || !next.trim()) return;
+        const name = next.trim();
+        f.floor = name;
+        (f.features || []).forEach(ft => { if (ft.properties) ft.properties._floor = name; });
+        saveStagedFloors(); renderFloorList(); setStatus(`Floor renamed to ${name}.`);
+      });
       div.querySelector('[data-remove-floor]').addEventListener('click', () => {
         state.stagedFloors.splice(i,1); saveStagedFloors(); renderFloorList(); setStatus('Floor removed.');
       });
@@ -1231,21 +1325,46 @@ Files:
       state.fileName = file.name.replace(/\.[^.]+$/, '');
       (state.data.features || []).forEach(f => { f.properties._kind = f.properties._kind || 'ignore'; f.properties._floor = f.properties._floor || state.floorName; });
       render(state.data);
+      try { showWallLayerPicker(); } catch (e) {}
+
+      // Multi-floor import: stage all floors locally so user can see/rename them.
+      const importedFloors = Array.isArray(j.floors) ? j.floors : [];
+      if (importedFloors.length > 1) {
+        // Prefer server-staged floors from manifest response if present
+        if (j.project && Array.isArray(j.project.stagedFloors) && j.project.stagedFloors.length) {
+          state.stagedFloors = j.project.stagedFloors.map(sf => ({ floor: sf.floor, features: sf.features || [] }));
+        } else {
+          state.stagedFloors = importedFloors.map(fl => ({ floor: fl.name, features: [] }));
+        }
+        saveStagedFloors();
+        renderFloorList();
+        const names = importedFloors.map(f => f.name).join(', ');
+        setStatus(`${importedFloors.length} floors found: ${names}. They were staged and built into the directory. You can rename floors in the list below.`);
+      }
 
       const stores = j.storesDetected || 0;
       const sk = Object.values((state.data.cad && state.data.cad.skipped) || {}).reduce((a,b)=>a+b,0);
       setProjectStatus(`Project saved (${state.projectName})`);
 
       if (stores > 0) {
-        setStatus(`${stores} stores found. Opening mall directory...${sk ? ` (${sk} entities skipped)` : ''}`);
+        const floorMsg = importedFloors.length > 1 ? ` ${importedFloors.length} floors staged.` : '';
+        if (importedFloors.length > 1) {
+          // Multi-floor: let user review/rename floors before opening directory.
+          setStatus(`${stores} stores found.${floorMsg} Floors: ${importedFloors.map(f=>f.name).join(', ')}. Review/rename floors below, then click "Build directory".${sk ? ` (${sk} entities skipped)` : ''}`);
+          showStoreLayerPicker();
+          return;
+        }
+        setStatus(`${stores} stores found.${floorMsg} Opening mall directory...${sk ? ` (${sk} entities skipped)` : ''}`);
         // default: land on styled mall directory
         window.location.href = `/static/mall.html?project=${encodeURIComponent(state.projectId)}`;
         return;
       }
 
-      // fallback: no stores detected
+      // fallback: no stores detected / ambiguous plan
       showStoreLayerPicker();
-      setStatus(`0 stores found. Select the store layer(s) below, then click "Build directory".${sk ? ` (${sk} entities skipped)` : ''}`, false);
+      const detectMsg = j.detectionMessage || 'Select store layer(s) below, then click "Build directory".';
+      const hint = j.needsLayerSelection ? ' Drawing may not be a floor plan.' : '';
+      setStatus(`0 stores found.${hint} ${detectMsg}${sk ? ` (${sk} entities skipped)` : ''}`, false);
     } catch (err) {
       setStatus(err.message, true);
     } finally { $('go').disabled = false; }
@@ -1341,6 +1460,73 @@ Files:
   initMap();
   renderFloorList();
   setMode('indoor');
+  // -------------------- TRACE PLAN MODE (image background) --------------------
+  function ensureTraceData() {
+    if (state.data) return;
+    state.data = { type: 'FeatureCollection', features: [], cad: { layers: [], bounds: [0,0,1200,800], feature_count: 0, skipped: {}, source_epsg: null, coordinate_mode: 'indoor', rotation_deg: 0 } };
+  }
+  function clearTraceImage() {
+    if (state.imageOverlay && state.map) { state.map.removeLayer(state.imageOverlay); }
+    state.imageOverlay = null;
+    const inp = $('traceImage'); if (inp) inp.value = '';
+  }
+  async function loadTraceImage(file) {
+    if (!file) return;
+    if (state.mode !== 'indoor') { setMode('indoor'); }
+    if (!state.map) render({ type:'FeatureCollection', features: [], cad: { layers: [], bounds: [0,0,1200,800], feature_count: 0, skipped: {}, source_epsg: null, coordinate_mode: 'indoor', rotation_deg: 0 } });
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || 1200;
+      const h = img.naturalHeight || 800;
+      // place image in indoor canvas coords (y increases downward in SVG-like indoor mode? no: indoor uses CRS.Simple with [y,x])
+      // We'll place it as bounds [[0,0],[h,w]] in [lat,lng]=[y,x] space
+      const bounds = [[0,0],[h,w]];
+      if (state.imageOverlay) { try { state.map.removeLayer(state.imageOverlay); } catch {} }
+      state.imageOverlay = L.imageOverlay(url, bounds, { opacity: 0.75 }).addTo(state.map);
+      state.imageOverlay.bringToBack();
+      ensureTraceData();
+      // fit bounds
+      try { state.map.fitBounds(bounds, { padding:[20,20] }); } catch {}
+      setStatus('Image loaded. Use "Draw store polygon" to trace stores, then name them and build the directory.');
+    };
+    img.onerror = () => setStatus('Could not load image.', true);
+    img.src = url;
+  }
+  const traceImageInput = document.getElementById('traceImage');
+  if (traceImageInput) traceImageInput.addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) loadTraceImage(f); });
+  const clearTraceBtn = document.getElementById('clearTraceImageBtn');
+  if (clearTraceBtn) clearTraceBtn.addEventListener('click', () => { clearTraceImage(); setStatus('Trace image cleared.'); });
+  const aiTraceBtn = document.getElementById('aiTraceBtn');
+  if (aiTraceBtn) aiTraceBtn.addEventListener('click', async () => {
+    const statusEl = document.getElementById('aiTraceStatus');
+    const inp = document.getElementById('traceImage');
+    const file = inp && inp.files && inp.files[0];
+    if (!file) { if (statusEl) statusEl.textContent = 'Load an image first.'; return; }
+    if (statusEl) statusEl.textContent = 'Requesting AI suggestions...';
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await fetch('/api/trace-suggest', { method: 'POST', body: fd });
+      const j = await r.json().catch(()=> ({}));
+      if (!r.ok) throw new Error(j.detail || 'AI suggestion failed');
+      const suggestions = Array.isArray(j.suggestions) ? j.suggestions : [];
+      if (!suggestions.length) { if (statusEl) statusEl.textContent = 'No suggestions returned.'; return; }
+      const ok = confirm(`AI suggested ${suggestions.length} shape(s). Apply them to the plan? You can edit/delete after applying.`);
+      if (!ok) { if (statusEl) statusEl.textContent = 'Suggestions cancelled.'; return; }
+      ensureTraceData();
+      for (const s of suggestions) {
+        if (!s || !s.geometry) continue;
+        const feat = { type:'Feature', properties: { ...(s.properties||{}), _kind: s.properties?.kind || 'store', _floor: state.floorName || 'L1' }, geometry: s.geometry };
+        state.data.features.push(feat);
+      }
+      render(state.data);
+      if (statusEl) statusEl.textContent = `Applied ${suggestions.length} suggestion(s). Review and edit them before building.`;
+    } catch (err) {
+      if (statusEl) statusEl.textContent = err.message;
+    }
+  });
+
   setStatus('Ready. Upload a DXF/DWG and convert.');
   initFromUrlOrLast();
 })();

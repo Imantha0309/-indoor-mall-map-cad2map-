@@ -21,6 +21,40 @@ from pyproj import CRS, Transformer
 FLATTEN_DISTANCE = 0.05  # max deviation (drawing units) when flattening curves
 MAX_BLOCK_DEPTH = 8
 
+FLOOR_ROLE_NAMES = {"STORES","CORRIDOR","WALLS","ATRIUM","FACILITIES","TEXT_STORES","TEXT_UNITS","LABEL"}
+
+def _parse_floor_role(layer_name: str):
+    name = str(layer_name or "")
+    # match prefixes like L1_, L2_, G_, GF_, B1_
+    import re as _re
+    m = _re.match(r'^((?:[A-Za-z]*\d+)|G|GF|LG|UG|B\d+)_', name, flags=_re.IGNORECASE)
+    if not m:
+        return None, None
+    floor = m.group(1).upper()
+    rest = name[m.end():]
+    role = rest.upper() if rest else None
+    if role and role not in FLOOR_ROLE_NAMES:
+        # keep role as-is for unknown but prefixed layers
+        pass
+    return floor, role
+
+def _parse_facility_block_name(block_name: str):
+    name = str(block_name or "").strip()
+    if not name:
+        return None, None
+    # TYPE_ID pattern e.g. STAIR_A, LIFT_B, ESC_A, WC, ENTRANCE_MAIN
+    parts = name.split('_', 1)
+    ftype = parts[0].upper()
+    fid = parts[1].upper() if len(parts) > 1 else ftype
+    type_map = {
+        'STAIR': 'stairs', 'STAIRS': 'stairs',
+        'LIFT': 'elevator', 'ELEVATOR': 'elevator', 'ELEV': 'elevator',
+        'ESC': 'escalator', 'ESCALATOR': 'escalator',
+        'WC': 'restroom', 'TOILET': 'restroom', 'RESTROOM': 'restroom',
+        'ENTRANCE': 'entrance', 'INFO': 'info',
+    }
+    return type_map.get(ftype, ftype.lower()), fid
+
 
 class ConversionError(Exception):
     pass
@@ -98,17 +132,46 @@ def _flatten(entity) -> list[list[tuple[float, float]]]:
     return [[(v.x, v.y) for v in sub.flattening(FLATTEN_DISTANCE)] for sub in p.sub_paths()]
 
 
+def _is_facility_insert(entity, parent_layer: str = "") -> bool:
+    try:
+        layer = str(entity.dxf.get("layer", "") or parent_layer or "")
+    except Exception:
+        layer = parent_layer or ""
+    _floor, role = _parse_floor_role(layer)
+    if role == "FACILITIES":
+        return True
+    # also detect by block name pattern for generic drawings
+    try:
+        bname = str(entity.dxf.get("name", "") or "")
+    except Exception:
+        bname = ""
+    ftype, _fid = _parse_facility_block_name(bname)
+    return ftype in {"stairs","elevator","escalator","restroom","entrance","info"} and bool(bname)
+
 def _iter_entities(layout, depth: int = 0, source_block: str | None = None):
-    """Yield (entity, source_block_name) from modelspace, exploding INSERT blocks."""
+    """Yield (entity, source_block_name) from modelspace, exploding INSERT blocks.
+    Facility INSERT blocks are yielded as-is (not exploded) so block name/ID can be parsed.
+    """
     for e in layout:
         if e.dxftype() == "INSERT":
             if depth >= MAX_BLOCK_DEPTH:
                 continue
             block_name = e.dxf.get("name", None)
+            # Keep facility inserts as point features (do not explode)
+            try:
+                parent_layer = str(e.dxf.get("layer", "") or "")
+            except Exception:
+                parent_layer = ""
+            if _is_facility_insert(e, parent_layer):
+                yield e, (block_name or source_block)
+                continue
             try:
                 for ve in e.virtual_entities():
                     if ve.dxftype() == "INSERT":
-                        yield from _iter_nested(ve, depth + 1, block_name or source_block)
+                        if _is_facility_insert(ve, parent_layer):
+                            yield ve, (ve.dxf.get("name", None) or block_name or source_block)
+                        else:
+                            yield from _iter_nested(ve, depth + 1, block_name or source_block)
                     else:
                         yield ve, (block_name or source_block)
             except Exception:
@@ -135,6 +198,17 @@ def _entity_to_geoms(e):
     """Return list of (geom_type, coords, extra_props) in drawing coordinates."""
     t = e.dxftype()
     out = []
+
+    if t == "INSERT":
+        # Facility block insert kept as point (not exploded)
+        try:
+            ins = e.dxf.insert
+            name = str(e.dxf.get("name", "") or "")
+            ftype, fid = _parse_facility_block_name(name)
+            out.append(("Point", (ins.x, ins.y), {"block_name": name, "facility_type": ftype, "connector_id": fid, "is_facility_insert": True}))
+        except Exception:
+            pass
+        return out
 
     if t == "POINT":
         out.append(("Point", (e.dxf.location.x, e.dxf.location.y), {}))
@@ -345,9 +419,23 @@ def convert(path: Path, epsg: int | None = None, unit_scale: float = 1.0,
                 miny, maxy = min(miny, py), max(maxy, py)
 
             props = {"layer": layer, "type": e.dxftype(), "color": color}
+            floor_name, role_name = _parse_floor_role(layer)
+            if floor_name:
+                props["floor"] = floor_name
+                props["_floor"] = floor_name
+            if role_name:
+                props["role"] = role_name
             if source_block:
                 props["source_block"] = str(source_block)
             props.update(extra)
+            # normalize facility insert metadata
+            if props.get("is_facility_insert"):
+                bname = props.get("block_name") or props.get("source_block") or ""
+                ftype, fid = _parse_facility_block_name(str(bname))
+                props.setdefault("facility_type", ftype)
+                props.setdefault("connector_id", fid)
+                props["name"] = props.get("name") or str(bname)
+                props["text"] = props.get("text") or str(bname)
             features.append({
                 "type": "Feature",
                 "properties": props,
