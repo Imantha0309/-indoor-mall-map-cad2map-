@@ -3,4 +3,3 @@ uvicorn
 python-multipart
 ezdxf
 pyproj
-shapely
