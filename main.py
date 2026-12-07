@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pyproj import CRS
 
-from converter import ConversionError, convert
+from importers import ConversionError, convert, is_supported, supported_extensions
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 BASE = Path(__file__).parent
@@ -368,8 +368,9 @@ async def api_convert(
     rotation_deg: float = Form(0.0),
 ):
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in (".dxf", ".dwg"):
-        raise HTTPException(400, "Upload a .dxf or .dwg file")
+    if not is_supported(suffix):
+        supported = ", ".join(supported_extensions())
+        raise HTTPException(400, f"Upload a supported CAD file ({supported})")
     if unit_scale <= 0:
         raise HTTPException(400, "unit_scale must be positive")
 
@@ -432,8 +433,9 @@ async def create_project(
     name: str = Form(""),
 ):
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix not in (".dxf", ".dwg"):
-        raise HTTPException(400, "Upload a .dxf or .dwg file")
+    if not is_supported(suffix):
+        supported = ", ".join(supported_extensions())
+        raise HTTPException(400, f"Upload a supported CAD file ({supported})")
     if unit_scale <= 0:
         raise HTTPException(400, "unit_scale must be positive")
     mode = (coordinate_mode or "indoor").lower()
