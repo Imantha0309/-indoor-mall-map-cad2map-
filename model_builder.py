@@ -223,6 +223,48 @@ def _extract_floor(entities, floor_id: str, label: str | None = None, subtitle: 
     }
 
 
+def _node_wall_lines(lines: list[list[list[float]]]) -> list[list[list[float]]]:
+    """Node a wall network: split at intersections, merge collinear/duplicate pieces.
+
+    Uses shapely's union on LineStrings, which nodes crossings and removes
+    overlaps while preserving the original geometry positions. Returns the
+    input unchanged if noding fails.
+    """
+    if not lines or len(lines) < 2:
+        return lines
+    try:
+        from shapely.geometry import LineString
+        from shapely.ops import unary_union
+    except Exception:
+        return lines
+    geoms = []
+    for line in lines:
+        try:
+            pts = [[float(p[0]), float(p[1])] for p in line if isinstance(p, (list, tuple)) and len(p) >= 2]
+            if len(pts) >= 2:
+                geoms.append(LineString(pts))
+        except Exception:
+            continue
+    if len(geoms) < 2:
+        return lines
+    try:
+        merged = unary_union(geoms)
+    except Exception:
+        try:
+            merged = unary_union([g.buffer(0) for g in geoms])
+        except Exception:
+            return lines
+    out = []
+    for g in getattr(merged, "geoms", [merged]):
+        gtype = getattr(g, "geom_type", "")
+        if gtype == "LineString":
+            out.append([[float(x), float(y)] for x, y in g.coords])
+        elif gtype == "MultiLineString":
+            for ln in g.geoms:
+                out.append([[float(x), float(y)] for x, y in ln.coords])
+    return out or lines
+
+
 def build_model_from_dxf(path: Path, prefix_pattern: str | None = None) -> dict:
     doc = ezdxf.readfile(str(path))
     msp = doc.modelspace()
@@ -253,6 +295,8 @@ def build_model_from_dxf(path: Path, prefix_pattern: str | None = None) -> dict:
         # single floor DXF (no prefixes)
         floors.append(_extract_floor(no_prefix, "L1", label="Level 1"))
 
+    for fl in floors:
+        fl["walls"] = _node_wall_lines(fl.get("walls") or [])
     return normalize_model_v2({"floors": floors})
 
 
@@ -347,7 +391,13 @@ def build_model_from_directory(geojson: dict) -> dict:
                 "_walls": [],
                 "_wall_lines": [],
                 "_furniture": [],
+                "_furnitureTypes": [],
                 "_doors": [],
+                "_doorTypes": [],
+                "_footprint": None,
+                "_windows": [],
+                "_columns": [],
+                "_electrical": [],
                 "_all_pts": [],
             }
         return by_floor[fid]
@@ -371,8 +421,8 @@ def build_model_from_directory(geojson: dict) -> dict:
                     "code": str(p.get("unitCode") or p.get("code") or ""),
                     "polygon": ring,
                 }
-                for key in ("category", "spaceType", "description", "accessibility", "navigation", "iconType",
-                            "confidence", "evidence", "needsReview", "autoDetected"):
+                for key in ("category", "spaceType", "description", "accessibility", "navigation", "iconType", "color",
+                            "confidence", "evidence", "needsReview", "autoDetected", "restricted"):
                     if p.get(key) is not None:
                         space[key] = p[key]
                 fl["stores"].append(space)
@@ -403,6 +453,7 @@ def build_model_from_directory(geojson: dict) -> dict:
                 continue
             if t == "door" or block.startswith(("DOOR", "PUERTA")):
                 fl["_doors"].append([pt_xy[0], pt_xy[1]])
+                fl["_doorTypes"].append(str(p.get("doorType") or "single"))
                 continue
             conn_type = "lift" if t == "elevator" else t
             if conn_type in ("stairs", "lift", "escalator") or m:
@@ -445,6 +496,40 @@ def build_model_from_directory(geojson: dict) -> dict:
                 if gtype == "Polygon" and line[0] != line[-1]:
                     line.append(line[0])
                 fl["_furniture"].append(line)
+                fl["_furnitureTypes"].append(str(p.get("furnitureType") or ""))
+        elif kind == "footprint":
+            g = feat.get("geometry") or {}
+            if g.get("type") in ("Polygon", "MultiPolygon"):
+                fl["_footprint"] = g
+        elif kind == "window" and coords:
+            if gtype == "Point":
+                pt = [float(coords[0]), float(coords[1])]
+                fl["_windows"].append([pt, pt])
+            elif gtype == "LineString":
+                line = [[float(q[0]), float(q[1])] for q in coords if isinstance(q, (list, tuple)) and len(q) >= 2]
+                if len(line) >= 2:
+                    fl["_windows"].append(line)
+            elif gtype == "Polygon" and coords:
+                ring = [[float(q[0]), float(q[1])] for q in (coords[0] or []) if isinstance(q, (list, tuple)) and len(q) >= 2]
+                if len(ring) >= 3:
+                    fl["_windows"].append(ring)
+        elif kind == "column" and coords:
+            if gtype == "Point":
+                fl["_columns"].append([[float(coords[0]), float(coords[1])]])
+            elif gtype == "Polygon" and coords:
+                ring = [[float(q[0]), float(q[1])] for q in (coords[0] or []) if isinstance(q, (list, tuple)) and len(q) >= 2]
+                if len(ring) >= 3:
+                    fl["_columns"].append(ring)
+        elif kind == "electrical" and coords:
+            pt = None
+            if gtype == "Point":
+                pt = [float(coords[0]), float(coords[1])]
+            elif gtype == "Polygon" and coords:
+                ring = coords[0] or []
+                if ring:
+                    pt = [sum(float(q[0]) for q in ring) / len(ring), sum(float(q[1]) for q in ring) / len(ring)]
+            if pt:
+                fl["_electrical"].append({"x": pt[0], "y": pt[1], "type": str(p.get("elementType") or "electrical")})
 
     out_floors = []
     for fid in sorted(by_floor.keys(), key=_floor_sort):
@@ -452,11 +537,23 @@ def build_model_from_directory(geojson: dict) -> dict:
         walls = fl.pop("_walls")
         wall_lines = fl.pop("_wall_lines")
         furniture = fl.pop("_furniture")
+        furniture_types = fl.pop("_furnitureTypes")
         doors = fl.pop("_doors")
+        doorTypes = fl.pop("_doorTypes")
+        footprint = fl.pop("_footprint")
+        windows = fl.pop("_windows")
+        columns = fl.pop("_columns")
+        electrical = fl.pop("_electrical")
         all_pts = fl.pop("_all_pts")
-        fl["walls"] = wall_lines
+        fl["walls"] = _node_wall_lines(wall_lines)
         fl["furniture"] = furniture
+        fl["furnitureTypes"] = furniture_types
         fl["doors"] = doors
+        fl["doorTypes"] = doorTypes
+        fl["footprint"] = footprint
+        fl["windows"] = windows
+        fl["columns"] = columns
+        fl["electrical"] = electrical
         outline = None
         if walls:
             best = None
@@ -594,7 +691,13 @@ def normalize_model_v2(model: dict, building: dict | None = None) -> dict:
             "obstacles": obstacles,
             "walls": floor.get("walls") or [],
             "furniture": floor.get("furniture") or [],
+            "furnitureTypes": floor.get("furnitureTypes") or [],
             "doors": floor.get("doors") or [],
+            "doorTypes": floor.get("doorTypes") or [],
+            "windows": floor.get("windows") or [],
+            "columns": floor.get("columns") or [],
+            "electrical": floor.get("electrical") or [],
+            "footprint": floor.get("footprint"),
             # v1 aliases kept for mall.html / routing.js v1 consumers
             "stores": [{"id": s.get("id"), "name": s.get("name") or "", "code": s.get("code") or "", "polygon": s["polygon"]} for s in spaces],
             "voids": [o.get("polygon") for o in obstacles if o.get("kind") == "void" and isinstance(o.get("polygon"), list)],
