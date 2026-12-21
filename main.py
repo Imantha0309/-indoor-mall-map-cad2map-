@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -1788,6 +1788,14 @@ async def add_utf8_charset(request, call_next):
     if ct.startswith("text/") and "charset=" not in ct.lower():
         response.headers["content-type"] = ct + "; charset=utf-8"
     return response
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    p = BASE / "static" / "favicon.svg"
+    if p.exists():
+        return FileResponse(p, media_type="image/svg+xml")
+    return Response(status_code=204)
 
 
 @app.get("/")
