@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>Mall Navigator</title>
+<title>Indoor Map</title>
 <style>
 :root{
   --bg:#f6f7fb; --surface:#ffffff; --surface2:#fbfbfd; --ink:#1f2430; --muted:#6b7280; --line:#e6e8ef;
@@ -36,14 +36,17 @@ button{cursor:pointer}
 .res:last-child{border-bottom:0}.res:hover{background:#f8f8fc}
 .res b{display:block;font-size:13px;color:var(--ink)} .res span{font-size:12px;color:var(--muted)}
 .floors{background:linear-gradient(180deg,var(--floor) 0%,#261f39 100%);color:#fff;padding:18px 14px 16px;overflow:auto;min-width:0}
-.floors h2{margin:0 0 14px;font-size:28px;line-height:1;font-weight:800;letter-spacing:-.02em}
-.fbtn{width:100%;display:flex;align-items:center;gap:12px;padding:12px 12px;margin:0 0 8px;border:1px solid transparent;border-radius:12px;background:transparent;color:#fff;text-align:left}
-.fbtn:hover{background:rgba(255,255,255,.06)}
-.fbtn.active{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.08);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04)}
-.fdot{width:10px;height:10px;border-radius:999px;background:rgba(255,255,255,.35);flex:0 0 10px}
-.fbtn.active .fdot{background:#a78bfa;box-shadow:0 0 0 4px rgba(167,139,250,.16)}
-.fname{display:block;font-weight:700;font-size:16px;line-height:1.1}
-.fsub{display:block;font-size:12px;color:#cfc8e6;margin-top:3px}
+.floors h2{margin:0 0 14px;font-size:16px;line-height:1.1;font-weight:800;letter-spacing:.01em}
+.floor{width:100%;display:flex;align-items:center;gap:10px;padding:8px 10px;margin:0 0 10px;border:1px solid transparent;border-radius:14px;background:rgba(255,255,255,.07);color:#fff;text-align:left;position:relative;transition:background .15s,border-color .15s}
+.floor:hover{background:rgba(255,255,255,.12)}
+.floor[aria-current=true]{background:rgba(255,255,255,.14);border-color:#b9a4ff;box-shadow:0 0 0 3px rgba(150,120,255,.28),0 8px 20px rgba(0,0,0,.22)}
+.thumb{width:64px;height:44px;flex:none;display:grid;place-items:center;overflow:hidden;border-radius:8px;background:rgba(255,255,255,.05)}
+.thumb svg{width:58px;height:38px;transform:rotateX(52deg) rotateZ(-36deg) scale(.92);filter:drop-shadow(2px 4px 2px rgba(0,0,0,.35))}
+.floor b{display:block;font-weight:700;font-size:13px;line-height:1.2}
+.floor span.sub{display:block;font-size:11px;color:#cfc8e6;margin-top:2px;line-height:1.25}
+.dot{margin-left:auto;width:12px;height:12px;border-radius:999px;border:2px solid rgba(255,255,255,.45);flex:0 0 12px}
+.floor[aria-current=true] .dot{background:#a78bfa;border-color:#d8ccff;box-shadow:0 0 0 3px rgba(167,139,250,.2)}
+.badge{position:absolute;top:6px;right:8px;font-size:10px;font-weight:700;background:var(--route);color:#fff;border-radius:999px;padding:1px 7px}
 .legend{margin-top:18px;padding-top:14px;border-top:1px solid rgba(255,255,255,.14);display:grid;grid-template-columns:1fr 1fr;gap:10px 10px;font-size:12px;color:#e9e5f5}
 .leg{display:flex;align-items:center;gap:8px}.sw{width:14px;height:14px;border-radius:4px;border:1px solid rgba(255,255,255,.18)}
 .mapwrap{padding:18px;min-width:0;min-height:0;overflow:hidden;background:linear-gradient(180deg,#f7f7fb 0%,#f2f3f8 100%)}
@@ -56,7 +59,22 @@ button{cursor:pointer}
 .zoom button:hover{background:#f8f8fb}
 #map{width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:radial-gradient(circle at top,#fffdf8,#f7f3ea)}
 #map.dragging{cursor:grabbing}
+#map.picking{cursor:crosshair}
+.store{cursor:pointer}.store:hover polygon{fill:#e6e2d8}
+.store.dim{opacity:.25}
+.conn{cursor:pointer}
+.route-under{fill:none;stroke:#fff;stroke-linecap:round;stroke-linejoin:round}
+.route-line{fill:none;stroke:var(--route);stroke-linecap:round;stroke-linejoin:round;animation:dash 1s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-4}}
+@media (prefers-reduced-motion:reduce){.route-line{animation:none}}
+.load-error{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:32px;text-align:center;color:var(--ink)}
+.load-error h2{margin:0 0 8px;font-size:20px}
+.load-error p{margin:0 0 18px;max-width:460px;color:var(--muted)}
 .hint{position:absolute;left:16px;bottom:14px;font-size:11px;color:#7b7788;background:rgba(251,250,247,.9);padding:4px 8px;border-radius:8px}
+.layerbox{position:absolute;right:16px;bottom:14px;z-index:5;background:rgba(255,255,255,.96);border:1px solid #dddbe6;border-radius:12px;padding:8px 12px;font-size:12px;color:#3a3846;box-shadow:0 4px 14px rgba(16,24,40,.08);max-height:210px;overflow:auto}
+.layerbox summary{cursor:pointer;font-weight:700;padding:2px 0}
+.layerbox label{display:flex;gap:8px;align-items:center;padding:3px 0;white-space:nowrap;cursor:pointer}
+.layerbox input{accent-color:var(--accent)}
 .toast{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:#2f2a3d;color:#fff;padding:10px 14px;border-radius:10px;font-size:12px;box-shadow:0 8px 20px rgba(0,0,0,.18);z-index:6;max-width:min(560px,90%)}
 .details{padding:20px 20px 18px;background:var(--surface);border-left:1px solid var(--line);overflow:auto;min-width:0}
 .details .eyebrow{font-size:11px;font-weight:800;letter-spacing:.08em;color:#7c7a8a;text-transform:uppercase;margin-bottom:8px}
@@ -100,7 +118,8 @@ select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #d8dbe6;
   .app{grid-template-columns:1fr;grid-template-rows:auto auto minmax(52vh,1fr) auto;height:auto;min-height:calc(100vh - 52px);overflow:visible}
   .floors{display:flex;gap:8px;overflow:auto;padding:12px}
   .floors h2{display:none}
-  .fbtn{width:auto;min-width:140px;margin:0}
+  .floor{flex:none;width:auto;min-width:120px;margin:0}
+  .thumb{display:none}
   .legend{display:none}
   .mapwrap{padding:12px}
   .mapcard{min-height:52vh}
@@ -114,17 +133,17 @@ select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #d8dbe6;
 <nav class="topnav">
   <span class="brand">cad<span>2map</span></span>
   <a id="cadTabLink" href="/static/index.html?review=1" onclick="if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey){window.location.href=this.href;return false;}">CAD to Map</a>
-  <a href="/static/mall.html" class="active">Mall Directory</a>
+  <a href="/static/mall.html" class="active">Map</a>
 </nav>
 <div class="app">
   <header class="topbar">
-    <div class="brand"><h1>Indoor Navigation</h1><p id="modelStatus">Find stores, set your location, and get step-by-step directions.</p></div>
+    <div class="brand"><h1>Indoor Navigation</h1><p id="modelStatus">Find spaces, set your location, and get step-by-step directions.</p></div>
     <div class="search">
-      <input id="q" type="search" placeholder="Search store name or unit..." autocomplete="off" aria-label="Search stores">
+      <input id="q" type="search" placeholder="Search space, unit or facility..." autocomplete="off" aria-label="Search spaces">
       <div id="results" class="results" hidden></div>
     </div>
   </header>
-  <nav class="floors" id="floors" aria-label="Mall floors"></nav>
+  <nav class="floors" id="floors" aria-label="Floors"></nav>
   <main class="mapwrap">
     <div class="mapcard">
       <div class="maphead"><b id="mh1"></b><small id="mh2"></small></div>
@@ -133,7 +152,17 @@ select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #d8dbe6;
         <button id="zfit" aria-label="Fit to screen" title="Fit">&#9635;</button>
       </div>
       <svg id="map" role="img" aria-label="Floor plan"></svg>
-      <div class="hint" id="hint">Scroll to zoom &middot; drag to pan &middot; click a store</div>
+      <div class="hint" id="hint">Scroll to zoom &middot; drag to pan &middot; click a space</div>
+      <details class="layerbox" id="layerbox">
+        <summary>Layers</summary>
+        <label><input type="checkbox" data-layer-toggle="walls" checked> Walls</label>
+        <label><input type="checkbox" data-layer-toggle="rooms" checked> Rooms</label>
+        <label><input type="checkbox" data-layer-toggle="labels" checked> Room labels</label>
+        <label><input type="checkbox" data-layer-toggle="facilities" checked> Facilities</label>
+        <label><input type="checkbox" data-layer-toggle="furniture"> Furniture</label>
+        <label><input type="checkbox" data-layer-toggle="route" checked> Navigation path</label>
+        <label><input type="checkbox" data-layer-toggle="restricted" checked> Restricted areas</label>
+      </details>
       <div class="toast" id="toast" hidden></div>
     </div>
   </main>
@@ -153,7 +182,7 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
   function modelFromDirectory(geojson){
     const features = Array.isArray(geojson && geojson.features) ? geojson.features : [];
     const byFloor = new Map();
-    const ensure = (fid) => { const id=normFloorId(fid)||'L1'; if(!byFloor.has(id)) byFloor.set(id,{id, label:(/^L(\d+)$/.test(id)?('Level '+id.slice(1)):(id==='G'?'Ground Floor':id)), subtitle:'', outline:null, voids:[], stores:[], connectors:[], wc:[], entrance:null, _walls:[]}); return byFloor.get(id); };
+    const ensure = (fid) => { const id=normFloorId(fid)||'L1'; if(!byFloor.has(id)) byFloor.set(id,{id, label:(/^L(\d+)$/.test(id)?('Level '+id.slice(1)):(id==='G'?'Ground Floor':id)), subtitle:'', outline:null, voids:[], stores:[], connectors:[], wc:[], entrance:null, _walls:[], _allPts:[]}); return byFloor.get(id); };
     for (const f of features) {
       const p = f.properties || {};
       const g = f.geometry || {};
@@ -168,6 +197,7 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
         const t = String(p.type||p.facilityType||'').toLowerCase();
         const c = g.type==='Point' ? [ +g.coordinates[0], +g.coordinates[1] ] : (g.type==='Polygon' ? polyCentroid(((g.coordinates||[])[0]||[]).map(pt=>[+pt[0],+pt[1]])) : null);
         if (!c || !Number.isFinite(c[0]) || !Number.isFinite(c[1])) continue;
+        floor._allPts.push(c);
         const block = String(p.blockName||p.name||'').toUpperCase();
         const m = block.match(/^(STAIR|LIFT|ELEVATOR|ESC|ESCALATOR)_(.+)$/);
         if (t==='wc' || t==='toilet' || t==='restroom' || block.startsWith('WC')) { floor.wc.push({x:c[0],y:c[1]}); continue; }
@@ -182,60 +212,145 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
         }
       } else if ((kind === 'wall' || kind === 'corridor' || kind === 'structure') && g.type==='Polygon') {
         const ring=((g.coordinates||[])[0]||[]).map(pt=>[+pt[0],+pt[1]]); if(ring.length>=3) floor._walls.push(ring);
+      } else if (kind === 'wall' && g.type==='LineString') {
+        for (const pt of (g.coordinates||[])) if (Array.isArray(pt) && pt.length >= 2) floor._allPts.push([+pt[0],+pt[1]]);
+      } else if (kind === 'shape' && g.type==='Polygon') {
+        for (const pt of ((g.coordinates||[])[0]||[])) if (Array.isArray(pt) && pt.length >= 2) floor._allPts.push([+pt[0],+pt[1]]);
       }
     }
     const floors = Array.from(byFloor.values()).sort((a,b)=>floorSort(a.id,b.id)).map(fl => {
-      // outline: innermost wall rectangle (smallest area) if available, else bbox of stores/voids
+      // outline: enclosing wall rectangle (largest area) if available, else bbox of floor geometry
       let outline = null;
       if (fl._walls.length) {
-        let best=null, bestA=Infinity;
-        for (const w of fl._walls) { const b=bboxOf(w); const a=Math.max(0,(b.maxX-b.minX))*Math.max(0,(b.maxY-b.minY)); if(a>0 && a<bestA){bestA=a; best=[[b.minX,b.minY],[b.maxX,b.minY],[b.maxX,b.maxY],[b.minX,b.maxY]];} }
+        let best=null, bestA=-1;
+        for (const w of fl._walls) { const b=bboxOf(w); const a=Math.max(0,(b.maxX-b.minX))*Math.max(0,(b.maxY-b.minY)); if(a>bestA){bestA=a; best=[[b.minX,b.minY],[b.maxX,b.minY],[b.maxX,b.maxY],[b.minX,b.maxY]];} }
         outline = best;
       }
       if (!outline) {
-        const pts=[]; fl.stores.forEach(s=>s.polygon.forEach(p=>pts.push(p))); fl.voids.forEach(v=>v.forEach(p=>pts.push(p)));
-        if (pts.length) { const b=bboxOf(pts); const pad=2; outline=[[b.minX-pad,b.minY-pad],[b.maxX+pad,b.minY-pad],[b.maxX+pad,b.maxY+pad],[b.minX-pad,b.maxY+pad]]; }
+        const pts=[...fl._allPts]; fl.stores.forEach(s=>s.polygon.forEach(p=>pts.push(p))); fl.voids.forEach(v=>v.forEach(p=>pts.push(p)));
+        if (pts.length) { const b=bboxOf(pts); const pad=Math.max(2, Math.max(b.maxX-b.minX, b.maxY-b.minY)*0.03); outline=[[b.minX-pad,b.minY-pad],[b.maxX+pad,b.minY-pad],[b.maxX+pad,b.maxY+pad],[b.minX-pad,b.maxY+pad]]; }
       }
       if (!outline) outline=[[0,0],[120,0],[120,80],[0,80]];
-      const { _walls, ...rest } = fl;
+      const { _walls, _allPts, ...rest } = fl;
       return { ...rest, outline };
     });
-    return { floors };
+    return { floors, yAxis: 'down' };
   }
 
   const params = new URLSearchParams(location.search);
   const projectId = params.get('project');
-  let model = SAMPLE_MODEL;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const cadReviewUrl = projectId ? `/static/index.html?project=${encodeURIComponent(projectId)}&review=1` : '/static/index.html?review=1';
+  try { const cadLink = document.querySelector('.topnav a[href*="index.html"]'); if (cadLink) cadLink.href = cadReviewUrl; } catch(e) {}
+
+  function showLoadError(title, detail) {
+    const statusEl = $('modelStatus');
+    if (statusEl) statusEl.textContent = title;
+    const mapcard = document.querySelector('.mapcard');
+    if (mapcard) {
+      mapcard.innerHTML = `<div class="load-error">
+        <h2>${esc(title)}</h2>
+        <p>${esc(detail)}</p>
+        <div class="row" style="justify-content:center;gap:10px">
+          <a class="btn primary" href="${esc(cadReviewUrl)}" style="text-decoration:none">Open in CAD to Map</a>
+          <a class="btn" href="/static/mall.html" style="text-decoration:none">View demo map</a>
+        </div>
+      </div>`;
+    }
+    const floorsEl = $('floors');
+    if (floorsEl) floorsEl.innerHTML = '<h2>Floors</h2><p class="small" style="color:#cfc8e6">No project loaded.</p>';
+    const detailsEl = $('details');
+    if (detailsEl) {
+      detailsEl.innerHTML = `<div class="empty"><div class="eyebrow">Error</div><h3>Project unavailable</h3><p>${esc(detail)}</p><div class="row" style="margin-top:12px"><a class="btn primary" href="${esc(cadReviewUrl)}" style="text-decoration:none">Open in CAD to Map</a></div></div>`;
+    }
+  }
+
+  let model = null;
   let modelSource = 'sample';
+  let loadErrors = [];
   if (projectId) {
     let loaded = false;
     try {
       const r = await fetch(`/api/projects/${encodeURIComponent(projectId)}/model`, { cache: 'no-store' });
       if (r.ok) {
         const m = await r.json();
-        if (m && Array.isArray(m.floors) && m.floors.length) { model = m; loaded = true; modelSource = 'project-model'; }
+        if (m && Array.isArray(m.floors) && m.floors.length) { model = { ...m, yAxis: m.yAxis || 'up' }; loaded = true; modelSource = 'project-model'; }
+        else loadErrors.push('DXF model contained no floors.');
+      } else {
+        const j = await r.json().catch(() => ({}));
+        loadErrors.push(`Model endpoint returned ${r.status}${j.detail ? ': ' + j.detail : ''}.`);
       }
-    } catch (e) { console.warn('Project model load failed', e); }
+    } catch (e) { loadErrors.push('Model request failed: ' + (e.message || e)); }
     if (!loaded) {
       try {
-        const r2 = await fetch(`/api/projects/${encodeURIComponent(projectId)}/directory`, { cache: 'no-store' });
+        const r2 = await fetch(`/api/projects/${encodeURIComponent(projectId)}/directory.geojson`, { cache: 'no-store' });
         if (r2.ok) {
           const dir = await r2.json();
           const m2 = modelFromDirectory(dir);
           if (m2 && Array.isArray(m2.floors) && m2.floors.length) { model = m2; loaded = true; modelSource = 'directory-fallback'; }
-          else console.warn('Directory-to-model produced no floors, using sample');
+          else loadErrors.push('Directory GeoJSON produced no floors.');
         } else {
-          console.warn('Project directory not available (' + r2.status + '), using sample model');
+          const j2 = await r2.json().catch(() => ({}));
+          loadErrors.push(`Directory endpoint returned ${r2.status}${j2.detail ? ': ' + j2.detail : ''}.`);
         }
-      } catch (e) { console.warn('Directory model fallback failed, using sample model', e); }
+      } catch (e) { loadErrors.push('Directory request failed: ' + (e.message || e)); }
     }
-    if (!loaded) modelSource = 'sample-fallback';
+    if (!loaded) {
+      showLoadError('Could not load project floor plan', loadErrors.join(' '));
+      return;
+    }
+  } else {
+    const embeddedEl = document.getElementById('exported-directory');
+    if (embeddedEl) {
+      try {
+        const embeddedDir = JSON.parse(embeddedEl.textContent);
+        const em = modelFromDirectory(embeddedDir);
+        if (em && Array.isArray(em.floors) && em.floors.length) {
+          model = em;
+          modelSource = 'embedded-export';
+        }
+      } catch (e) { console.warn('Embedded directory parse failed', e); }
+    }
+    if (!model) {
+      model = { ...SAMPLE_MODEL, yAxis: 'up' };
+      modelSource = 'sample';
+    }
   }
   const router = MallRouting.createRouter(model);
-  const FL = model.floors, W = 120, H = 80;
-  const SY = y => H - y;                       // DXF y is up, SVG y is down
-  const $ = id => document.getElementById(id);
-  const NS = 'http://www.w3.org/2000/svg';
+  const FL = model.floors;
+  const yDown = model.yAxis === 'down';
+  function computeFloorBounds(f) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    const add = (x, y) => {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    };
+    if (f) {
+      (f.outline || []).forEach(p => add(+p[0], +p[1]));
+      (f.walls || []).forEach(w => (w || []).forEach(p => add(+p[0], +p[1])));
+      (f.stores || []).forEach(s => (s.polygon || []).forEach(p => add(+p[0], +p[1])));
+      (f.voids || []).forEach(v => (v || []).forEach(p => add(+p[0], +p[1])));
+      (f.connectors || []).forEach(c => add(+c.x, +c.y));
+      (f.wc || []).forEach(c => add(+c.x, +c.y));
+      if (f.entrance) add(+f.entrance.x, +f.entrance.y);
+    }
+    if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = 120; maxY = 80; }
+    const w = Math.max(1, maxX - minX);
+    const h = Math.max(1, maxY - minY);
+    const span = Math.max(w, h);
+    return { minX, minY, maxX, maxY, w, h, span, scale: span / 120 };
+  }
+  const boundsCache = new Map();
+  const boundsOf = f => {
+    const key = f ? String(f.id) : '__default';
+    if (!boundsCache.has(key)) boundsCache.set(key, computeFloorBounds(f));
+    return boundsCache.get(key);
+  };
+  const toSvgY = (y, b) => (yDown ? y : (b.minY + b.maxY - y));
+  const fromSvgY = (sy, b) => (yDown ? sy : (b.minY + b.maxY - sy));
+  const STORAGE_KEY = 'mallnav:' + (projectId || 'sample');
   const firstFloorId = () => (FL[0] && FL[0].id != null) ? FL[0].id : 1;
   const resolveFloorId = (id) => {
     if (id == null) return firstFloorId();
@@ -256,22 +371,29 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
   const floorOf = id => FL.find(f => String(f.id) === String(id)) || FL.find(f => String(f.id) === String(resolveFloorId(id))) || FL[0];
   const state = { floor: firstFloorId(), selected: null, start: { floor: firstFloorId(), entrance: true }, picking: false, avoidStairs: false, routeMode: 'any', preferredConnectorId: null,
                   blocked: new Set(), route: null, step: 0, view: null, query: '', connSel: null };
+  const show = { walls: true, rooms: true, labels: true, facilities: true, furniture: false, route: true, restricted: true };
   try {
-    const saved = JSON.parse(localStorage.getItem('mallnav') || '{}');
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     if (saved.blocked) state.blocked = new Set(saved.blocked);
     if (saved.start && typeof saved.start === 'object') {
-      state.start = { ...saved.start };
-      if (state.start.floor != null) state.start.floor = resolveFloorId(state.start.floor);
+      const sf = resolveFloorId(saved.start.floor);
+      const flObj = floorOf(sf);
+      if (saved.start.storeId) {
+        if (flObj && flObj.stores.some(s => String(s.id) === String(saved.start.storeId))) {
+          state.start = { ...saved.start, floor: sf };
+        }
+      } else {
+        state.start = { ...saved.start, floor: sf };
+      }
     }
     if (saved.routeMode) state.routeMode = saved.routeMode;
     if (saved.avoidStairs && !saved.routeMode) state.routeMode = 'lift';
     if (saved.preferredConnectorId) state.preferredConnectorId = saved.preferredConnectorId;
   } catch (e) {}
-  const save = () => { try { localStorage.setItem('mallnav', JSON.stringify({ blocked: [...state.blocked], start: state.start, routeMode: state.routeMode, preferredConnectorId: state.preferredConnectorId })); } catch (e) {} };
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const save = () => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ blocked: [...state.blocked], start: state.start, routeMode: state.routeMode, preferredConnectorId: state.preferredConnectorId })); } catch (e) {} };
   const centroid = p => [p.reduce((a, q) => a + q[0], 0) / p.length, p.reduce((a, q) => a + q[1], 0) / p.length];
   const bbox = p => { const xs = p.map(q => q[0]), ys = p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
-  const pts = (poly) => poly.map(p => p[0] + ',' + SY(p[1])).join(' ');
+  const pts = (poly, b) => poly.map(p => p[0] + ',' + toSvgY(p[1], b)).join(' ');
   function pip(x, y, poly) { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2600); }
 
@@ -285,43 +407,55 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
     shop: '<path d="M2 4l.8-2h4.4L8 4v.6H2zM2.6 5v3h4.8V5" fill="none" stroke="#6d4aff" stroke-width=".7" stroke-linejoin="round"/>'
   };
   const FCOLOR = { stairs: '#5b5870', escalator: '#2f2a45', lift: '#2f2a45', wc: '#1f6fd9', entrance: '#6b6880' };
-  function icon(type, x, y, size, extra) {
+  function icon(type, x, y, size, b, extra) {
     const s = size / 10;
-    return `<g transform="translate(${x - size / 2},${SY(y) - size / 2}) scale(${s})" ${extra || ''}><rect width="10" height="10" rx="2.4" fill="${FCOLOR[type]}"/>${GLYPH[type]}</g>`;
+    return `<g transform="translate(${x - size / 2},${toSvgY(y, b) - size / 2}) scale(${s})" ${extra || ''}><rect width="10" height="10" rx="2.4" fill="${FCOLOR[type]}"/>${GLYPH[type]}</g>`;
   }
 
   /* ---------- floors panel ---------- */
   function thumbSVG(f) {
-    return `<svg viewBox="-2 -2 124 84" aria-hidden="true"><rect x="0" y="0" width="120" height="80" fill="#f6f0dc" stroke="#cfc6a8" stroke-width="1.5"/>` +
-      f.voids.map(v => `<polygon points="${pts(v)}" fill="#cfe8d6"/>`).join('') +
-      f.stores.map(s => `<polygon points="${pts(s.polygon)}" fill="#cbbdff" stroke="#6d4aff" stroke-width="1"/>`).join('') + '</svg>';
+    const b = boundsOf(f), pad = b.span * 0.04;
+    const outlinePts = (f.outline && f.outline.length >= 3) ? f.outline : [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]];
+    return `<svg viewBox="${b.minX - pad} ${b.minY - pad} ${b.w + pad * 2} ${b.h + pad * 2}" aria-hidden="true"><polygon points="${pts(outlinePts, b)}" fill="#f6f0dc" stroke="#cfc6a8" stroke-width="${b.scale * 1.5}"/>` +
+      (f.voids || []).map(v => `<polygon points="${pts(v, b)}" fill="#cfe8d6"/>`).join('') +
+      (f.stores || []).map(s => `<polygon points="${pts(s.polygon, b)}" fill="#eceae3" stroke="#b9b4a6" stroke-width="${b.scale}"/>`).join('') + '</svg>';
   }
   function renderFloors() {
-    const touched = new Set(state.route && state.route.ok ? state.route.legs.map(l => l.floor) : []);
-    $('floors').innerHTML = '<h2>Mall Floors</h2>' + [...FL].reverse().map(f =>
-      `<button class="floor" data-f="${f.id}" aria-current="${f.id === state.floor}">
+    const touched = new Set(state.route && state.route.ok ? state.route.legs.map(l => String(l.floor)) : []);
+    $('floors').innerHTML = '<h2>Floors</h2>' + [...FL].reverse().map(f =>
+      `<button class="floor" data-f="${esc(String(f.id))}" aria-current="${String(f.id) === String(state.floor)}">
          <span class="thumb">${thumbSVG(f)}</span>
          <span><b>${esc(f.label)}</b><span class="sub">${esc(f.subtitle || '')}</span></span>
-         <span class="dot"></span>${touched.has(f.id) ? '<span class="badge">route</span>' : ''}</button>`).join('');
-    $('floors').querySelectorAll('.floor').forEach(b => b.onclick = () => setFloor(+b.dataset.f));
+         <span class="dot"></span>${touched.has(String(f.id)) ? '<span class="badge">route</span>' : ''}</button>`).join('');
+    $('floors').querySelectorAll('.floor').forEach(b => b.onclick = () => setFloor(resolveFloorId(b.dataset.f)));
   }
 
   /* ---------- map ---------- */
   const svg = $('map');
-  function fit() { state.view = { x: -8, y: -8, w: W + 16, h: H + 16 }; applyView(); }
-  function applyView() { const v = state.view; svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); }
+  function fit() {
+    const f = floorOf(state.floor);
+    const b = boundsOf(f);
+    const pad = b.span * 0.067;
+    state.view = { x: b.minX - pad, y: b.minY - pad, w: b.w + pad * 2, h: b.h + pad * 2 };
+    applyView();
+  }
+  function applyView() { if (!state.view) return; const v = state.view; svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`); }
   function zoom(k, cx, cy) {
+    const f = floorOf(state.floor), b = boundsOf(f);
     const v = state.view, r = svg.getBoundingClientRect();
     const px = cx == null ? v.x + v.w / 2 : v.x + (cx - r.left) / r.width * v.w, py = cy == null ? v.y + v.h / 2 : v.y + (cy - r.top) / r.height * v.h;
-    const nw = Math.min(W * 2, Math.max(14, v.w * k)), s = nw / v.w;
+    const nw = Math.min(b.span * 2.5, Math.max(b.span * 0.08, v.w * k)), s = nw / v.w;
     state.view = { x: px - (px - v.x) * s, y: py - (py - v.y) * s, w: nw, h: v.h * s }; applyView();
+    scheduleRender();
   }
-  function chevrons(points) {
-    let out = '', acc = 0; const gap = 7;
+  let renderTimer = null;
+  function scheduleRender() { clearTimeout(renderTimer); renderTimer = setTimeout(renderMap, 180); }
+  function chevrons(points, b) {
+    let out = '', acc = 0; const sc = b.scale, gap = 7 * sc;
     for (let i = 1; i < points.length; i++) {
-      const [x0, y0] = points[i - 1], [x1, y1] = points[i]; const L = Math.hypot(x1 - x0, y1 - y0), ang = Math.atan2(SY(y1) - SY(y0), x1 - x0) * 180 / Math.PI;
+      const [x0, y0] = points[i - 1], [x1, y1] = points[i]; const L = Math.hypot(x1 - x0, y1 - y0), ang = Math.atan2(toSvgY(y1, b) - toSvgY(y0, b), x1 - x0) * 180 / Math.PI;
       let d = gap - acc; while (d < L) { const t = d / L, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t;
-        out += `<path d="M-.7 -.7L.7 0L-.7 .7" transform="translate(${x},${SY(y)}) rotate(${ang})" fill="none" stroke="#fff" stroke-width=".45" stroke-linecap="round" stroke-linejoin="round"/>`; d += gap; }
+        out += `<path d="M${-0.7 * sc} ${-0.7 * sc}L${0.7 * sc} 0L${-0.7 * sc} ${0.7 * sc}" transform="translate(${x},${toSvgY(y, b)}) rotate(${ang})" fill="none" stroke="#fff" stroke-width="${0.45 * sc}" stroke-linecap="round" stroke-linejoin="round"/>`; d += gap; }
       acc = (acc + L) % gap;
     }
     return out;
@@ -330,56 +464,83 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
     const f = floorOf(state.floor) || FL[0];
     if (!f) return;
     state.floor = f.id;
+    const b = boundsOf(f), sc = b.scale;
+    const outlinePts = (f.outline && f.outline.length >= 3) ? f.outline : [[b.minX, b.minY], [b.maxX, b.minY], [b.maxX, b.maxY], [b.minX, b.maxY]];
     const q = state.query.trim().toLowerCase();
-    let h = `<rect x="-60" y="-60" width="240" height="200" fill="#f8f8fc"/>
-      <rect x="-1" y="-1" width="${W + 2}" height="${H + 2}" rx="3" fill="#fff" stroke="#c9c4de" stroke-width=".6"/>
-      <rect x="0" y="0" width="${W}" height="${H}" rx="2.4" fill="#f6f0dc" stroke="#b9b29a" stroke-width=".5"/>`;
-    f.voids.forEach(v => { h += `<polygon points="${pts(v)}" fill="#cfe8d6" stroke="#9bc7a8" stroke-width=".4"/>`; });
-    f.stores.forEach(s => {
-      const [x0, y0, x1, y1] = bbox(s.polygon), w = x1 - x0, cx = (x0 + x1) / 2, cy = SY((y0 + y1) / 2);
-      const sel = state.selected && state.selected.floor === f.id && state.selected.id === s.id;
-      const dest = state.route && state.route.ok && sel;
+    let h = `<rect x="${b.minX - b.w * 0.5}" y="${b.minY - b.h * 0.5}" width="${b.w * 2}" height="${b.h * 2}" fill="#f2f1ee"/>
+      <polygon points="${pts(outlinePts, b)}" fill="#fbfaf7" stroke="#d8d5cc" stroke-width="${0.6 * sc}" stroke-linejoin="round"/>`;
+    if (show.restricted) (f.voids || []).forEach(v => { h += `<polygon points="${pts(v, b)}" fill="#e7e9e4" stroke="#b9beb2" stroke-width="${0.3 * sc}" stroke-dasharray="${0.8 * sc} ${0.5 * sc}"/>`; });
+    if (show.furniture) {
+      const furnD = (f.furniture || []).filter(r => Array.isArray(r) && r.length >= 2)
+        .map(r => 'M' + r.map(p => p[0] + ' ' + toSvgY(p[1], b)).join('L') + (r.length > 2 && r[0][0] === r[r.length - 1][0] && r[0][1] === r[r.length - 1][1] ? 'Z' : '')).join('');
+      if (furnD) h += `<path d="${furnD}" fill="#e6e3dc" stroke="#cac6bb" stroke-width="${0.12 * sc}"/>`;
+    }
+    if (show.walls) {
+      const wallD = (f.walls || []).filter(w => Array.isArray(w) && w.length >= 2)
+        .map(w => 'M' + w.map(p => p[0] + ' ' + toSvgY(p[1], b)).join('L')).join('');
+      if (wallD) h += `<path d="${wallD}" fill="none" stroke="#2f2f36" stroke-width="${0.28 * sc}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    }
+    const placedLabels = [];
+    const svgW = svg.getBoundingClientRect().width || 800;
+    const pxPerUnit = svgW / ((state.view && state.view.w) || b.w);
+    (f.stores || []).forEach(s => {
+      const [x0, y0, x1, y1] = bbox(s.polygon), w = x1 - x0, cx = (x0 + x1) / 2, cy = toSvgY((y0 + y1) / 2, b);
+      const sel = state.selected && String(state.selected.floor) === String(f.id) && String(state.selected.id) === String(s.id);
       const dim = q && !(s.name.toLowerCase().includes(q) || (s.code || '').toLowerCase().includes(q));
-      const fs = Math.min(1.55, (w - 1.2) / (s.name.length * 0.62));
-      h += `<g class="store${dim ? ' dim' : ''}" data-id="${s.id}">
-        <polygon points="${pts(s.polygon)}" fill="${sel ? '#7b5cff' : '#e3dcff'}" stroke="${sel ? '#4b2fd4' : '#6d4aff'}" stroke-width="${sel ? .7 : .35}"/>
-        <g transform="translate(${cx - 1.7},${cy - 5.1}) scale(.34)" opacity="${sel ? 1 : .9}">${sel ? GLYPH.shop.replace(/#6d4aff/g, '#fff') : GLYPH.shop}</g>
-        <text x="${cx}" y="${cy - .2}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${sel ? '#fff' : '#1d1a2b'}">${esc(s.name)}</text>
-        <text x="${cx}" y="${cy + 1.7}" text-anchor="middle" font-size="1.05" fill="${sel ? '#e6deff' : '#6d4aff'}">${esc(s.code || '')}</text></g>`;
+      if (!show.rooms && !sel) return;
+      h += `<g class="store${dim ? ' dim' : ''}" data-id="${esc(String(s.id))}">
+        <polygon points="${pts(s.polygon, b)}" fill="${sel ? '#cfe0ff' : '#f1efe9'}" stroke="${sel ? '#2f6fed' : '#cfcbc0'}" stroke-width="${(sel ? 0.5 : 0.22) * sc}"/></g>`;
+      const roomPx = w * pxPerUnit;
+      if (show.labels && show.rooms && !dim && roomPx > 34 && s.name) {
+        const fs = Math.min(1.45 * sc, Math.max(0.5 * sc, (w - 0.8 * sc) / (Math.max(1, s.name.length) * 0.62)));
+        const labelW = s.name.length * fs * 0.6, labelH = fs * 1.25;
+        const lx = cx - labelW / 2, ly = cy - labelH / 2;
+        const collides = placedLabels.some(r => lx < r.x + r.w && lx + labelW > r.x && ly < r.y + r.h && ly + labelH > r.y);
+        if (!collides) {
+          placedLabels.push({ x: lx, y: ly, w: labelW, h: labelH });
+          h += `<text x="${cx}" y="${cy}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="${sel ? '#1d4ed8' : '#3b3a45'}" paint-order="stroke" stroke="#fbfaf7" stroke-width="${0.14 * sc}" pointer-events="none">${esc(s.name)}</text>`;
+          if (roomPx > 130 && s.code) h += `<text x="${cx}" y="${cy + fs * 1.2}" text-anchor="middle" font-size="${fs * 0.8}" fill="#8a8794" pointer-events="none">${esc(s.code)}</text>`;
+        }
+      }
     });
-    (f.wc || []).forEach(c => { h += icon('wc', c.x, c.y, 3.6); });
-    if (f.entrance) h += icon('entrance', f.entrance.x, f.entrance.y, 3.6);
-    f.connectors.forEach(c => {
-      const bl = state.blocked.has(f.id + '|' + c.id) || state.blocked.has(c.id), sel = state.connSel && state.connSel.id === c.id && state.connSel.floor === f.id;
-      h += `<g class="conn" data-id="${c.id}" style="cursor:pointer">${icon(c.type, c.x, c.y, 3.8)}${sel ? `<circle cx="${c.x}" cy="${SY(c.y)}" r="3" fill="none" stroke="#6d4aff" stroke-width=".4"/>` : ''}
-        <text x="${c.x}" y="${SY(c.y) + 3.9}" text-anchor="middle" font-size=".95" fill="#4a4660">${esc(c.id.replace(/_/g, ' '))}</text>`;
-      if (bl) h += `<circle cx="${c.x}" cy="${SY(c.y)}" r="2" fill="#e5484d" stroke="#fff" stroke-width=".3"/><path d="M${c.x - .8} ${SY(c.y) - .8}l1.6 1.6m0 -1.6l-1.6 1.6" stroke="#fff" stroke-width=".4" stroke-linecap="round"/>
-        <rect x="${c.x - 6}" y="${SY(c.y) - 7}" width="12" height="2.6" rx="1.3" fill="#e5484d"/><text x="${c.x}" y="${SY(c.y) - 5.2}" text-anchor="middle" font-size="1.05" fill="#fff" font-weight="700">Maintenance</text>`;
+    if (show.facilities) {
+    (f.wc || []).forEach(c => { h += icon('wc', c.x, c.y, 3.6 * sc, b); });
+    if (f.entrance) h += icon('entrance', f.entrance.x, f.entrance.y, 3.6 * sc, b);
+    (f.doors || []).forEach(d => { h += `<circle cx="${d[0]}" cy="${toSvgY(d[1], b)}" r="${0.5 * sc}" fill="#b08968" stroke="#fff" stroke-width="${0.12 * sc}"/>`; });
+    (f.connectors || []).forEach(c => {
+      const bl = state.blocked.has(f.id + '|' + c.id) || state.blocked.has(c.id), sel = state.connSel && String(state.connSel.id) === String(c.id) && String(state.connSel.floor) === String(f.id);
+      const cy = toSvgY(c.y, b);
+      h += `<g class="conn" data-id="${esc(String(c.id))}">${icon(c.type, c.x, c.y, 3.8 * sc, b)}${sel ? `<circle cx="${c.x}" cy="${cy}" r="${3 * sc}" fill="none" stroke="#6d4aff" stroke-width="${0.4 * sc}"/>` : ''}
+        <text x="${c.x}" y="${cy + 3.9 * sc}" text-anchor="middle" font-size="${0.95 * sc}" fill="#4a4660">${esc(c.id.replace(/_/g, ' '))}</text>`;
+      if (bl) h += `<circle cx="${c.x}" cy="${cy}" r="${2 * sc}" fill="#e5484d" stroke="#fff" stroke-width="${0.3 * sc}"/><path d="M${c.x - 0.8 * sc} ${cy - 0.8 * sc}l${1.6 * sc} ${1.6 * sc}m0 ${-1.6 * sc}l${-1.6 * sc} ${1.6 * sc}" stroke="#fff" stroke-width="${0.4 * sc}" stroke-linecap="round"/>
+        <rect x="${c.x - 6 * sc}" y="${cy - 7 * sc}" width="${12 * sc}" height="${2.6 * sc}" rx="${1.3 * sc}" fill="#e5484d"/><text x="${c.x}" y="${cy - 5.2 * sc}" text-anchor="middle" font-size="${1.05 * sc}" fill="#fff" font-weight="700">Maintenance</text>`;
       h += '</g>';
     });
-    if (state.route && state.route.ok) state.route.legs.filter(l => l.floor === f.id).forEach(l => {
-      const d = 'M' + l.points.map(p => p[0] + ' ' + SY(p[1])).join('L');
-      h += `<path class="route-under" d="${d}"/><path class="route-line" d="${d}"/>${chevrons(l.points)}`;
+    }
+    if (show.route && state.route && state.route.ok) state.route.legs.filter(l => String(l.floor) === String(f.id)).forEach(l => {
+      const d = 'M' + l.points.map(p => p[0] + ' ' + toSvgY(p[1], b)).join('L');
+      h += `<path class="route-under" d="${d}" style="stroke-width:${2.2 * sc}"/><path class="route-line" d="${d}" style="stroke-width:${1.1 * sc};stroke-dasharray:${2.4 * sc} ${1.6 * sc}"/>${chevrons(l.points, b)}`;
     });
-    if (state.selected && state.selected.floor === f.id && state.route && state.route.ok) {
-      const s = f.stores.find(x => x.id === state.selected.id); if (s) { const [cx] = centroid(s.polygon), top = bbox(s.polygon)[3];
-        h += `<g transform="translate(${cx},${SY(top) - 1.6})"><path d="M0 4.2C-2.6 1.2-2.6-2 0-2s2.6 3.2 0 6.2z" fill="#e5484d" stroke="#fff" stroke-width=".35" transform="translate(0,-.4) scale(1.3)"/><circle cy="-1.2" r=".9" fill="#fff"/></g>`; }
+    if (state.selected && String(state.selected.floor) === String(f.id) && state.route && state.route.ok) {
+      const s = f.stores.find(x => String(x.id) === String(state.selected.id)); if (s) {
+        const [cx] = centroid(s.polygon), topY = Math.min(...s.polygon.map(p => toSvgY(p[1], b)));
+        h += `<g transform="translate(${cx},${topY - 1.6 * sc}) scale(${sc})"><path d="M0 4.2C-2.6 1.2-2.6-2 0-2s2.6 3.2 0 6.2z" fill="#e5484d" stroke="#fff" stroke-width=".35" transform="translate(0,-.4) scale(1.3)"/><circle cy="-1.2" r=".9" fill="#fff"/></g>`; }
     }
     // start marker
     const st = state.start; let sp = null;
-    if (st.floor === f.id) {
+    if (String(st.floor) === String(f.id)) {
       if (st.entrance && f.entrance) sp = [f.entrance.x, f.entrance.y];
-      else if (st.storeId) { const s = f.stores.find(x => x.id === st.storeId); if (s) sp = centroid(s.polygon); }
+      else if (st.storeId) { const s = f.stores.find(x => String(x.id) === String(st.storeId)); if (s) sp = centroid(s.polygon); }
       else if (st.x != null) sp = [st.x, st.y];
     }
-    if (sp) h += `<g transform="translate(${sp[0]},${SY(sp[1])})"><circle r="1.9" fill="#1d6bf3" fill-opacity=".22"/><circle r="1" fill="#1d6bf3" stroke="#fff" stroke-width=".35"/>
+    if (sp) h += `<g transform="translate(${sp[0]},${toSvgY(sp[1], b)}) scale(${sc})"><circle r="1.9" fill="#1d6bf3" fill-opacity=".22"/><circle r="1" fill="#1d6bf3" stroke="#fff" stroke-width=".35"/>
       <rect x="-5" y="-5.3" width="10" height="2.6" rx="1.3" fill="#1d6bf3"/><text y="-3.45" text-anchor="middle" font-size="1.15" fill="#fff" font-weight="700">You are here</text></g>`;
     svg.innerHTML = h;
     svg.querySelectorAll('.store').forEach(g => g.onclick = e => { if (state.dragMoved) return; if (state.picking) return; selectStore(f.id, g.dataset.id); });
     svg.querySelectorAll('.conn').forEach(g => g.onclick = e => { if (state.dragMoved) return; e.stopPropagation(); state.connSel = { floor: f.id, id: g.dataset.id }; state.selected = null; renderAll(); });
     $('mh1').textContent = f.label; $('mh2').textContent = f.subtitle || '';
     svg.classList.toggle('picking', state.picking);
-    let hint = state.picking ? 'Click anywhere on this floor to set your location (Esc to cancel)' : 'Scroll to zoom · drag to pan · click a store';
+    let hint = state.picking ? 'Click anywhere on this floor to set your location (Esc to cancel)' : 'Scroll to zoom · drag to pan · click a space';
     if (!state.picking && state.route && state.route.ok) {
       const step = state.route.steps[state.step];
       if (step && String(step.floor) !== String(f.id)) {
@@ -404,7 +565,8 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
     const wasDrag = state.dragMoved; drag = null;
     if (state.picking && !wasDrag) {
       const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; const p = pt.matrixTransform(svg.getScreenCTM().inverse());
-      setStart(p.x, H - p.y);
+      const b = boundsOf(floorOf(state.floor));
+      setStart(p.x, fromSvgY(p.y, b));
     }
     setTimeout(() => state.dragMoved = false, 0);
   });
@@ -456,7 +618,7 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
       : state.start.storeId ? (() => { const ss = sf.stores.find(s => s.id === state.start.storeId); return (ss ? ss.name : 'Store') + ` (${sf.label})`; })()
       : `Map point (${sf.label})`;
     const sel = state.selected && floorOf(state.selected.floor).stores.find(s => s.id === state.selected.id);
-    const destName = sel ? `${sel.name} (${floorOf(state.selected.floor).label})` : 'Select a store on the map or search';
+    const destName = sel ? `${sel.name} (${floorOf(state.selected.floor).label})` : 'Select a space on the map or search';
     let h = `
       <div class="eyebrow">Directions</div>
       <div class="routebox">
@@ -486,8 +648,12 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
         <div class="pills">
           <span class="pill">${esc(sel.code || 'No unit code')}</span>
           <span class="pill">${esc(f.label)}</span>
-          <span class="pill good">Open 10:00–22:00</span>
         </div>
+        ${sel.category ? `<div class="kv" style="margin-top:10px"><span class="muted">Category</span><b>${esc(sel.category)}</b></div>` : ''}
+        ${sel.description ? `<p class="muted" style="margin:10px 0 0">${esc(sel.description)}</p>` : ''}
+        ${sel.accessibility && (sel.accessibility.stepFree != null || sel.accessibility.notes)
+          ? `<div class="pills" style="margin-top:10px"><span class="pill ${sel.accessibility.stepFree === false ? 'warn' : 'good'}">${sel.accessibility.stepFree === false ? 'Not step-free' : (sel.accessibility.stepFree ? 'Step-free' : 'Accessibility unknown')}</span>${sel.accessibility.notes ? `<span class="pill">${esc(sel.accessibility.notes)}</span>` : ''}</div>`
+          : ''}
         <div style="margin-top:12px">
           <label class="muted small" for="routeMode" style="display:block;margin-bottom:6px;font-weight:600">Route preference</label>
           <select id="routeMode">
@@ -526,7 +692,7 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
       }
       h += `</div>`;
     } else {
-      h += `<div class="sec"><div class="empty"><div class="eyebrow">Destination</div><h3>No store selected</h3><p>Click a store on the map or use search to choose a destination. Then press <b>Get directions</b>.</p></div></div>`;
+      h += `<div class="sec"><div class="empty"><div class="eyebrow">Destination</div><h3>No destination selected</h3><p>Click a space on the map or use search to choose a destination. Then press <b>Get directions</b>.</p></div></div>`;
     }
     const projectLink = projectId ? `/static/index.html?project=${encodeURIComponent(projectId)}&review=1` : '/static/index.html?review=1';
     h += `<div class="sec" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
@@ -563,23 +729,27 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
   document.addEventListener('click', e => { if (!e.target.closest('.search')) box.hidden = true; });
 
   function renderAll() { renderFloors(); renderMap(); renderDetails(); }
+  document.querySelectorAll('[data-layer-toggle]').forEach(cb => {
+    const key = cb.getAttribute('data-layer-toggle');
+    if (key in show) cb.checked = show[key];
+    cb.addEventListener('change', () => {
+      show[key] = cb.checked;
+      renderMap();
+    });
+  });
   // keep topnav CAD link pointed at current project
   try { const cadLink = document.querySelector('.topnav a[href*="index.html"]'); if (cadLink) cadLink.href = projectId ? `/static/index.html?project=${encodeURIComponent(projectId)}&review=1` : '/static/index.html?review=1'; } catch(e) {}
   window.addEventListener('resize', () => applyView());
   fit(); renderAll();
   const statusEl = $('modelStatus');
   if (statusEl) {
-    if (projectId && modelSource === 'project-model') statusEl.textContent = 'Project loaded. Search a store or click the map to start.';
-    else if (projectId && modelSource === 'directory-fallback') statusEl.textContent = 'Project loaded with fallback model (source DXF model unavailable).';
-    else if (projectId) statusEl.textContent = 'Project model unavailable — showing sample data.';
-    else statusEl.textContent = 'Sample mall data. Open a project from CAD to Map for real navigation.';
+    if (projectId && modelSource === 'project-model') statusEl.textContent = 'Project loaded. Search a space or click the map to start.';
+    else if (projectId && modelSource === 'directory-fallback') statusEl.textContent = 'Project loaded from directory GeoJSON (no source DXF model).';
+    else if (modelSource === 'embedded-export') statusEl.textContent = 'Exported map loaded.';
+    else statusEl.textContent = 'Demo data. Open a project from CAD to Map for real navigation.';
   }
-  if (projectId && modelSource !== 'project-model') {
-    const msg = modelSource === 'directory-fallback'
-      ? 'Warning: using directory fallback model (source DXF model unavailable). Check project/model build.'
-      : 'Warning: project model unavailable, showing sample data.';
-    toast(msg);
-    console.warn(msg);
+  if (projectId && modelSource === 'directory-fallback') {
+    toast('Loaded from directory GeoJSON (source DXF model unavailable).');
   }
   window.__mall = { state, router, selectStore, doRoute, setFloor };
 })();
