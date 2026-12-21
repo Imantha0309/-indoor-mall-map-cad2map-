@@ -83,6 +83,13 @@ const v2router = R.createRouter(v2model);
 const r8 = v2router.route({ from: { floor: 'L1', entrance: true }, to: { floor: 'L1', spaceId: 'B' } });
 show('v2 spaces-only L1 entrance -> Room B', r8); assert(r8.ok, 'spaces-only model should route');
 
+// 9. restricted space cannot be used as a destination
+const restrictedModel = JSON.parse(JSON.stringify(v2model));
+restrictedModel.floors[0].spaces[1].restricted = true;
+const rr = R.createRouter(restrictedModel).route({ from: { floor: 'L1', entrance: true }, to: { floor: 'L1', spaceId: 'B' } });
+show('restricted destination', rr);
+assert(!rr.ok && /restricted/i.test(rr.reason), 'restricted destination should be refused');
+
 console.log('\nALL TESTS PASSED');
 require('fs').writeFileSync('route_l1_l3.json', JSON.stringify(r2));
 require('fs').writeFileSync('route_l5_l2.json', JSON.stringify(r3));

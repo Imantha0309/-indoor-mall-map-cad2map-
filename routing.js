@@ -110,11 +110,14 @@
         if (hit) { blocked[idx] = 1; continue; }
         for (let k = 0; k < spaces.length; k++) {
           if (pip(x, y, spaces[k].polygon)) {
-            owner[idx] = k;
-            // With real walls, rooms are walkable (walls do the blocking) and
-            // passing through them is merely penalised. Without walls, keep
-            // the v1 behaviour where rooms are barriers.
-            if (!hasWalls) blocked[idx] = 2;
+            if (spaces[k].restricted) { blocked[idx] = 1; owner[idx] = -1; }
+            else {
+              owner[idx] = k;
+              // With real walls, rooms are walkable (walls do the blocking) and
+              // passing through them is merely penalised. Without walls, keep
+              // the v1 behaviour where rooms are barriers.
+              if (!hasWalls) blocked[idx] = 2;
+            }
             break;
           }
         }
@@ -254,6 +257,7 @@
       const destSpaces = spacesOf(toF.f);
       const destIdx = destSpaces.findIndex(s => String(s.id) === String(destId));
       if (destIdx < 0) return { ok: false, reason: 'Destination space not found.' };
+      if (destSpaces[destIdx].restricted) return { ok: false, reason: 'Destination is a restricted area.' };
 
       // Start point
       let sx, sy, startStore = -1, startLabel = 'your location';
@@ -262,6 +266,7 @@
         const startSpaces = spacesOf(fromF.f);
         startStore = startSpaces.findIndex(s => String(s.id) === String(startId));
         if (startStore < 0) return { ok: false, reason: 'Start space not found.' };
+        if (startSpaces[startStore].restricted) return { ok: false, reason: 'Start location is a restricted area.' };
         [sx, sy] = centroid(startSpaces[startStore].polygon); startLabel = startSpaces[startStore].name;
       } else if (from.entrance) {
         if (!fromF.f.entrance) return { ok: false, reason: 'No entrance on the start floor.' };

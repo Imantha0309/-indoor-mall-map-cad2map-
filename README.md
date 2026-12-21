@@ -24,6 +24,7 @@ Open `http://localhost:8000` (editor) or `http://localhost:8000/static/mall.html
 3. **Multi-floor staging:** Staged floor geometry is saved in separate files under `projects/<id>/floors/*.geojson`; `project.json` stores metadata only.
 4. **Build & navigate:** `POST /api/projects/{id}/build` writes `directory.geojson`, and `GET /api/projects/{id}/model` serves the canonical navigation model for DXF *and* non-DXF projects. `GET /api/projects/{id}/map.json` serves the schema-v2 map document (`spaces`, `facilities`, `entrances`, `connectors`, `obstacles`), upgrading older projects on read.
 5. **Export:** Download CAD GeoJSON, map GeoJSON, or a self-contained static site `.zip` (includes `index.html`, `routing.js`, `map-data.geojson`, `README.txt`).
+6. **3D viewer:** the Map page switches between 2D and 3D without losing the selected project, floor, space or route. 3D is generated from the same navigation model: extruded walls with carved door openings and door leaves, category-coloured room surfaces with an editable per-project palette, facility symbols, optional furniture, stacked or exploded floors, orbit/pan/zoom on mouse and touch, double-click focus, hover tooltips and the routed path with start/destination markers. Three.js is vendored under `static/vendor/` and the viewer lives in `static/viewer3d.js`.
 
 ## Optional AI Helpers
 

@@ -711,12 +711,15 @@
     $('fUnit').value = p.unitCode || '';
     $('fCategory').value = p.category || 'Other';
     $('fIcon').value = p.iconType || guessIconFromCategory(p.category || 'Other');
+    $('fColor').value = (p.color && /^#[0-9a-f]{6}$/i.test(p.color)) ? p.color : '#efe9dc';
     $('fFacilityType').value = p._facilityType || guessFacilityType(p);
     $('fLabel').value = p.label || facilityLabel($('fFacilityType').value);
     $('fDesc').value = p.description || '';
     const acc = p.accessibility || {};
     $('fAccessible').value = acc.stepFree === true ? 'step-free' : (acc.stepFree === false ? 'limited' : '');
     $('fAccessNotes').value = acc.notes || '';
+    $('fRestricted').checked = !!p.restricted;
+    $('fReviewed').checked = !p.needsReview;
     $('storeFields').style.display = (p._kind === 'store') ? 'block' : 'none';
     $('facilityFields').style.display = (p._kind === 'facility') ? 'block' : 'none';
     $('fMeta').textContent = `Layer: ${p.layer || ''} | Type: ${p.type || item.feature.geometry.type}${p.source_block ? ' | Block: '+p.source_block : ''}${p.confidence != null ? ' | Confidence: '+p.confidence : ''}${p.autoDetected ? ' | Auto: '+p.autoDetected : ''}`;
@@ -734,6 +737,7 @@
       p.unitCode = $('fUnit').value;
       p.category = $('fCategory').value;
       p.iconType = $('fIcon').value;
+      p.color = $('fColor').value;
     }
     if (p._kind === 'facility') {
       p._facilityType = $('fFacilityType').value;
@@ -743,8 +747,9 @@
     p.description = $('fDesc').value;
     const accVal = $('fAccessible').value;
     p.accessibility = { stepFree: accVal === 'step-free' ? true : (accVal === 'limited' ? false : null), notes: $('fAccessNotes').value };
+    p.restricted = $('fRestricted').checked;
+    p.needsReview = !$('fReviewed').checked;
     p.userEdited = true;
-    if (p.needsReview && (p.name || p._kind !== 'ignore')) p.needsReview = false;
     $('storeFields').style.display = (p._kind === 'store') ? 'block' : 'none';
     $('facilityFields').style.display = (p._kind === 'facility') ? 'block' : 'none';
     refreshStyles();
@@ -752,7 +757,7 @@
     scheduleAutoSave('tag edit', { includeConverted: true });
   }
 
-  ['fKind','fFloor','fName','fUnit','fCategory','fIcon','fFacilityType','fLabel','fDesc','fAccessible','fAccessNotes'].forEach(id => {
+  ['fKind','fFloor','fName','fUnit','fCategory','fIcon','fColor','fFacilityType','fLabel','fDesc','fAccessible','fAccessNotes','fRestricted','fReviewed'].forEach(id => {
     $(id).addEventListener('input', updateSelectedFromPanel);
     $(id).addEventListener('change', updateSelectedFromPanel);
   });
@@ -1090,7 +1095,7 @@
               category,
               floor: floorName,
               iconType,
-              color: '#E6DEFA',
+              color: p.color || '',
               entrance: p.entrance || guessEntrance(poly),
               hours: p.hours || '10:00 AM - 10:00 PM',
               sourceLayer: p.layer || ''
@@ -1365,16 +1370,22 @@
 
     setStatus('Building site folder...');
     try {
-      // Fetch the viewer HTML and routing engine so the exported folder is self-contained
+      // Fetch the viewer HTML, routing engine and 3D viewer so the exported folder is self-contained
       let viewerHtml = '';
       let routingJs = '';
+      let viewer3dJs = '';
+      let threeJs = '';
       try {
-        const [vr, rr] = await Promise.all([
+        const [vr, rr, r3, t3] = await Promise.all([
           fetch('/static/mall.html', { cache: 'no-store' }),
           fetch('/static/routing.js', { cache: 'no-store' }),
+          fetch('/static/viewer3d.js', { cache: 'no-store' }),
+          fetch('/static/vendor/three.module.js', { cache: 'no-store' }),
         ]);
         if (vr.ok) viewerHtml = await vr.text();
         if (rr.ok) routingJs = await rr.text();
+        if (r3.ok) viewer3dJs = await r3.text();
+        if (t3.ok) threeJs = await t3.text();
       } catch {}
       if (!viewerHtml) {
         throw new Error('Could not fetch /static/mall.html viewer template.');
@@ -1393,6 +1404,8 @@
       const zip = new JSZip();
       zip.file('index.html', finalHtml);
       if (routingJs) zip.file('routing.js', routingJs);
+      if (viewer3dJs) zip.file('viewer3d.js', viewer3dJs);
+      if (threeJs) zip.file('vendor/three.module.js', threeJs);
       zip.file('map-data.geojson', JSON.stringify(dir, null, 2));
       zip.file('README.txt',
 `Indoor Map Export

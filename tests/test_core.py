@@ -383,5 +383,25 @@ class RoomDetectionTests(unittest.TestCase):
         self.assertEqual(m["floors"][0]["walls"], [[[0.0, 0.0], [10.0, 0.0]]])
 
 
+class ElementRecognitionTests(unittest.TestCase):
+    def test_element_from_props(self):
+        self.assertEqual(main._element_from_props({'layer': 'WINDOWS', 'type': 'INSERT'})[0], 'window')
+        self.assertEqual(main._element_from_props({'layer': '0', 'type': 'INSERT', 'source_block': 'PUERTA1'}),
+                         ('door', 'door:single'))
+        self.assertEqual(main._element_from_props({'layer': '0', 'type': 'INSERT', 'source_block': 'SLIDING_DOOR'}),
+                         ('door', 'door:sliding'))
+        self.assertEqual(main._element_from_props({'layer': '0', 'type': 'INSERT', 'source_block': 'sillon 1'})[0], 'furniture')
+        self.assertEqual(main._element_from_props({'layer': 'OUTLETS', 'type': 'INSERT'})[0], 'electrical')
+        self.assertEqual(main._element_from_props({'layer': 'COLUMNS', 'type': 'LINE'})[0], 'column')
+
+    def test_window_is_not_a_facility(self):
+        feats = [{"type": "Feature",
+                  "properties": {"layer": "WINDOWS", "type": "INSERT"},
+                  "geometry": {"type": "Point", "coordinates": [1, 1]}}]
+        tagged, _ = main._auto_tag_features(feats, "L1")
+        self.assertEqual(tagged[0]["properties"].get("entityClass"), "window")
+        self.assertNotEqual(tagged[0]["properties"].get("_kind"), "facility")
+
+
 if __name__ == "__main__":
     unittest.main()
