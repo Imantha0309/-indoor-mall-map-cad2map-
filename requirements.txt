@@ -1,9 +1,9 @@
+# Slim dependency set for the Vercel deployment (DXF + map + navigation).
+# For the full app (IFC, PDF, GIS importers) install requirements-full.txt.
 fastapi
 uvicorn
 python-multipart
 ezdxf
 pyproj
-pyogrio
-pymupdf
-ifcopenshell
 shapely
+numpy

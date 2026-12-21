@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import shutil
@@ -42,8 +43,10 @@ from config import (
 from importers import ConversionError, convert, is_supported, supported_extensions
 
 BASE = Path(__file__).parent
-PROJECTS_DIR = BASE / "projects"
-PROJECTS_DIR.mkdir(exist_ok=True)
+# Serverless hosts have a read-only filesystem except /tmp, so the project store
+# location is configurable (CAD2MAP_PROJECTS_DIR). Defaults to ./projects.
+PROJECTS_DIR = Path(os.environ.get("CAD2MAP_PROJECTS_DIR") or (BASE / "projects"))
+PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="CAD to Map")
 

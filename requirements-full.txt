@@ -1,0 +1,5 @@
+# Full dependency set for local / self-hosted deployments.
+-r requirements.txt
+ifcopenshell
+pyogrio
+pymupdf

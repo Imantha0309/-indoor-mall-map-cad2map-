@@ -2,31 +2,29 @@
 
 Each importer module exposes convert(path, **kwargs) and returns the same internal
 GeoJSON structure (FeatureCollection with features containing layer/type/geometry/etc.).
+Importers are loaded lazily so optional heavy dependencies (ifcopenshell, pyogrio,
+pymupdf) are only required when that file type is actually used.
 """
 from __future__ import annotations
 
+from importlib import import_module
 from pathlib import Path
 
-from .cad import ConversionError, convert as convert_cad
-from .gis import convert as convert_gis
-from .svg import convert as convert_svg
-from .dgn import convert as convert_dgn
-from .pdf import convert as convert_pdf
-from .ifc import convert as convert_ifc
+from .cad import ConversionError  # noqa: F401  (always available)
 
-# Registry: file extension -> importer convert() callable
+# Registry: file extension -> importer module name
 IMPORTERS = {
-    ".dxf": convert_cad,
-    ".dwg": convert_cad,
-    ".geojson": convert_gis,
-    ".json": convert_gis,
-    ".zip": convert_gis,
-    ".gpkg": convert_gis,
-    ".kml": convert_gis,
-    ".svg": convert_svg,
-    ".dgn": convert_dgn,
-    ".pdf": convert_pdf,
-    ".ifc": convert_ifc,
+    ".dxf": "cad",
+    ".dwg": "cad",
+    ".geojson": "gis",
+    ".json": "gis",
+    ".zip": "gis",
+    ".gpkg": "gis",
+    ".kml": "gis",
+    ".svg": "svg",
+    ".dgn": "dgn",
+    ".pdf": "pdf",
+    ".ifc": "ifc",
 }
 
 
@@ -44,12 +42,18 @@ def supported_extensions() -> list[str]:
 
 def get_importer(ext_or_path: str | Path):
     ext = _ext(ext_or_path)
-    importer = IMPORTERS.get(ext)
-    if importer is None:
+    module_name = IMPORTERS.get(ext)
+    if module_name is None:
         supported = ", ".join(supported_extensions())
         label = ext or "(no extension)"
         raise ConversionError(f"Unsupported file type '{label}'. Supported: {supported}")
-    return importer
+    try:
+        module = import_module(f".{module_name}", __package__)
+    except ImportError as exc:
+        raise ConversionError(
+            f"The {ext} importer needs an optional dependency that is not installed ({exc})."
+        ) from exc
+    return module.convert
 
 
 def is_supported(ext_or_path: str | Path) -> bool:
