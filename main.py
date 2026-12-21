@@ -43,10 +43,31 @@ from config import (
 from importers import ConversionError, convert, is_supported, supported_extensions
 
 BASE = Path(__file__).parent
-# Serverless hosts have a read-only filesystem except /tmp, so the project store
-# location is configurable (CAD2MAP_PROJECTS_DIR). Defaults to ./projects.
-PROJECTS_DIR = Path(os.environ.get("CAD2MAP_PROJECTS_DIR") or (BASE / "projects"))
-PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _default_projects_dir() -> Path:
+    """Project store location.
+
+    CAD2MAP_PROJECTS_DIR wins when set. Otherwise use ./projects, falling back
+    to a temp directory on read-only filesystems (serverless hosts mount the
+    application code read-only).
+    """
+    env = os.environ.get("CAD2MAP_PROJECTS_DIR")
+    if env:
+        p = Path(env)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    local = BASE / "projects"
+    try:
+        local.mkdir(parents=True, exist_ok=True)
+        return local
+    except OSError:
+        tmp = Path(tempfile.gettempdir()) / "cad2map-projects"
+        tmp.mkdir(parents=True, exist_ok=True)
+        return tmp
+
+
+PROJECTS_DIR = _default_projects_dir()
 
 app = FastAPI(title="CAD to Map")
 
