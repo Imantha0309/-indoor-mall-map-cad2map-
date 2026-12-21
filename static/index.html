@@ -95,8 +95,6 @@
   /* Section grouping */
   .section-block { padding: 0; margin: 0; }
   .section-block + .section-block { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 0; }
-  .map-toolbar { position:absolute; top:16px; right:16px; z-index:1000; display:flex; gap:8px; }
-  .map-toolbar button { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:none; min-height:32px; }
   /* Leaflet controls sharper */
   .leaflet-control-zoom a { border-radius: 2px !important; }
   .leaflet-bar { border-radius: 2px !important; box-shadow: none !important; border: 1px solid var(--border) !important; }
@@ -112,14 +110,14 @@
 <nav class="topnav">
   <span class="brand">cad<span style="color:#4f46e5">2map</span></span>
   <a href="/static/index.html?review=1" class="active">CAD to Map</a>
-  <a href="/static/mall.html" onclick="if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey){window.location.href=this.href;return false;}">Mall Directory</a>
+  <a href="/static/mall.html" onclick="if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey){window.location.href=this.href;return false;}">Map</a>
 </nav>
 <div id="app">
   <aside>
     <div style="display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:8px;">
       <div>
         <h1 style="margin:0">CAD to Map</h1>
-        <p class="sub" style="margin:4px 0 0">Upload a plan file, place it, tag stores/facilities, then build an interactive mall directory.</p>
+        <p class="sub" style="margin:4px 0 0">Upload a plan file, place it, tag spaces and facilities, then build an interactive indoor map.</p>
       </div>
     </div>
     <div class="panel-box" style="margin-bottom:16px">
@@ -136,7 +134,7 @@
       <button type="button" id="modeIndoor" class="active">Indoor canvas</button>
       <button type="button" id="modeEpsg">Real-world (EPSG)</button>
     </div>
-    <div class="muted" id="modeHint">Default for schematic mall plans. No basemap, no EPSG required.</div>
+    <div class="muted" id="modeHint">Default for schematic floor plans. No basemap, no EPSG required.</div>
 
     <form id="form">
       <label for="file">Drawing file</label>
@@ -177,13 +175,13 @@
         <div id="scale2ptHint" class="hint">Pick two points on the plan, then enter the real distance.</div>
       </details>
 
-      <button id="go" class="primary" type="submit">Convert &amp; build directory</button>
+      <button id="go" class="primary" type="submit">Convert &amp; build map</button>
     </form>
     <div id="status" class="status" role="status" aria-live="polite"></div>
 
     <details id="traceBox" style="margin-top:12px">
       <summary style="cursor:pointer;font-weight:700">Trace plan (scanned PDF / image)</summary>
-      <div class="hint" style="margin-top:8px">Load an image, then use "Draw store polygon" / "Place facility" to trace over it. Name stores in the properties panel.</div>
+      <div class="hint" style="margin-top:8px">Load an image, then use "Draw space polygon" / "Place facility" to trace over it. Name spaces in the properties panel.</div>
       <label for="traceImage">Background image (PNG/JPG)</label>
       <input id="traceImage" type="file" accept="image/png,image/jpeg,image/webp">
       <div class="inline-actions" style="margin-top:8px">
@@ -195,11 +193,11 @@
 
     <div id="results" hidden>
       <div id="storePicker" class="panel-box" style="display:none;margin-top:16px">
-        <div style="font-weight:700;margin-bottom:4px">Select store layer</div>
-        <div class="muted" style="margin-bottom:8px">No stores were auto-detected. Choose one or more layers that contain store units, then rebuild.</div>
+        <div style="font-weight:700;margin-bottom:4px">Select space layer</div>
+        <div class="muted" style="margin-bottom:8px">No spaces were auto-detected. Choose one or more layers that contain space units, then rebuild.</div>
         <div id="storePickerList"></div>
         <div class="inline-actions" style="margin-top:10px">
-          <button type="button" id="rebuildFromLayersBtn" class="small">Rebuild directory from selected layers</button>
+          <button type="button" id="rebuildFromLayersBtn" class="small">Rebuild map from selected layers</button>
           <button type="button" id="aiSuggestBtn" class="small">Get AI suggestions (optional)</button>
         </div>
         <div id="aiSuggestStatus" class="muted" style="margin-top:6px"></div>
@@ -214,7 +212,7 @@
       <div class="layer-actions">
         <button type="button" id="allOn">All on</button>
         <button type="button" id="allOff">All off</button>
-        <button type="button" id="detectStores">Auto-detect stores</button>
+        <button type="button" id="detectStores">Auto-detect spaces</button>
       </div>
       <div class="muted" style="margin-bottom:6px">Bulk-tag a layer, then click shapes to fine-tune.</div>
       <div id="layerWarnings" class="muted" style="display:none;margin:8px 0;padding:8px 10px;border:1px solid #f59e0b;background:#fffbeb;color:#92400e;font-size:12px"></div>
@@ -229,7 +227,7 @@
               <label for="fKind">Kind</label>
               <select id="fKind">
                 <option value="ignore">Ignore</option>
-                <option value="store">Store</option>
+                <option value="store">Space</option>
                 <option value="walkway">Walkway</option>
                 <option value="facility">Facility</option>
               </select>
@@ -240,13 +238,14 @@
             </div>
           </div>
           <div id="storeFields">
-            <label for="fName">Store name</label>
-            <input id="fName" type="text" placeholder="Store name">
+            <label for="fName">Space name</label>
+            <input id="fName" type="text" placeholder="Space name">
             <div class="row">
-              <div><label for="fUnit">Unit code</label><input id="fUnit" type="text" placeholder="L1-01"></div>
+              <div><label for="fUnit">Unit / room code</label><input id="fUnit" type="text" placeholder="L1-01"></div>
               <div>
                 <label for="fCategory">Category</label>
                 <select id="fCategory">
+                  <option>Unassigned</option><option>Retail</option><option>Office</option><option>Clinical</option><option>Ward</option><option>Restroom</option><option>Stair</option><option>Elevator</option><option>Entrance</option><option>Service</option>
                   <option>Fashion</option><option>Tech</option><option>Beauty</option><option>Food</option><option>Kids</option><option>Lifestyle</option><option>Services</option><option>Other</option>
                 </select>
               </div>
@@ -256,10 +255,23 @@
               <option value="fashion">Fashion</option><option value="sports">Sports</option><option value="tech">Tech</option><option value="beauty">Beauty</option><option value="food">Food</option><option value="kids">Kids</option><option value="books">Books</option><option value="home">Home</option><option value="lifestyle">Lifestyle</option><option value="services">Services</option>
             </select>
           </div>
+          <label for="fDesc">Description</label>
+          <input id="fDesc" type="text" placeholder="Optional description">
+          <div class="row">
+            <div>
+              <label for="fAccessible">Accessibility</label>
+              <select id="fAccessible">
+                <option value="">Unknown</option>
+                <option value="step-free">Step-free</option>
+                <option value="limited">Limited / stairs</option>
+              </select>
+            </div>
+            <div><label for="fAccessNotes">Access notes</label><input id="fAccessNotes" type="text" placeholder="e.g. ramp at north"></div>
+          </div>
           <div id="facilityFields" style="display:none">
             <label for="fFacilityType">Facility type</label>
             <select id="fFacilityType">
-              <option value="restroom">Restroom</option><option value="stairs">Stairs</option><option value="elevator">Elevator</option><option value="escalator">Escalator</option><option value="info">Info</option><option value="entrance">Entrance</option>
+              <option value="restroom">Restroom</option><option value="stairs">Stairs</option><option value="elevator">Elevator</option><option value="escalator">Escalator</option><option value="door">Door / opening</option><option value="info">Info</option><option value="entrance">Entrance</option>
             </select>
             <label for="fLabel">Label</label>
             <input id="fLabel" type="text" placeholder="Restroom">
@@ -270,20 +282,20 @@
 
       <h2>Manual tools</h2>
       <div class="inline-actions">
-        <button type="button" id="drawPolyBtn" class="small">Draw store polygon</button>
+        <button type="button" id="drawPolyBtn" class="small">Draw space polygon</button>
         <button type="button" id="placeFacilityBtn" class="small">Place facility</button>
       </div>
       <div class="hint" id="toolHint">Manual tools add shapes when CAD geometry is missing.</div>
 
       <div class="divider"></div>
-      <h2>Directory build</h2>
+      <h2>Map build</h2>
       <div class="inline-actions">
-        <button type="button" id="addFloorBtn" class="small">Add floor to directory</button>
+        <button type="button" id="addFloorBtn" class="small">Add floor to map</button>
         <button type="button" id="clearFloorsBtn" class="small">Clear staged floors</button>
       </div>
       <div class="floor-list" id="floorList"></div>
-      <button type="button" id="buildBtn" class="primary" style="margin-top:10px">Build directory</button>
-      <button type="button" id="exportDirGeoBtn" class="secondary">Export directory GeoJSON</button>
+      <button type="button" id="buildBtn" class="primary" style="margin-top:10px">Build map</button>
+      <button type="button" id="exportDirGeoBtn" class="secondary">Export map GeoJSON</button>
       <button type="button" id="exportFolderBtn" class="secondary">Download site folder</button>
 
       <h2>Export</h2>
