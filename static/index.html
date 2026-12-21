@@ -35,6 +35,7 @@
     width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); font: inherit; background: var(--surface); min-height: 36px; color: var(--text);
   }
   input[type="file"] { padding: 6px 8px; }
+  input[type="color"] { width: 100%; height: 36px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 2px 4px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .hint { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 16px; line-height: 1.5; }
   .hint.ok { color: var(--ok); }
@@ -254,6 +255,8 @@
             <select id="fIcon">
               <option value="fashion">Fashion</option><option value="sports">Sports</option><option value="tech">Tech</option><option value="beauty">Beauty</option><option value="food">Food</option><option value="kids">Kids</option><option value="books">Books</option><option value="home">Home</option><option value="lifestyle">Lifestyle</option><option value="services">Services</option>
             </select>
+            <label for="fColor">Room colour</label>
+            <input id="fColor" type="color" value="#efe9dc">
           </div>
           <label for="fDesc">Description</label>
           <input id="fDesc" type="text" placeholder="Optional description">
@@ -267,6 +270,10 @@
               </select>
             </div>
             <div><label for="fAccessNotes">Access notes</label><input id="fAccessNotes" type="text" placeholder="e.g. ramp at north"></div>
+          </div>
+          <div class="row">
+            <div><label for="fRestricted" style="display:flex;align-items:center;gap:6px;margin:8px 0"><input id="fRestricted" type="checkbox" style="width:auto;min-height:auto"> Restricted area</label></div>
+            <div><label for="fReviewed" style="display:flex;align-items:center;gap:6px;margin:8px 0"><input id="fReviewed" type="checkbox" style="width:auto;min-height:auto"> Reviewed / confirmed</label></div>
           </div>
           <div id="facilityFields" style="display:none">
             <label for="fFacilityType">Facility type</label>
