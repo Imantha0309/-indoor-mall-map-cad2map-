@@ -63,17 +63,14 @@ def convert(path: Path, epsg: int | None = None, unit_scale: float = 1.0,
     # 2) Fallback to pyogrio/GDAL
     try:
         pyogrio = _require_pyogrio()
-        # Use GIS path by reading via pyogrio as a vector source
-        from .gis import _read_gpkg, _transform_geom, _tx_line  # not needed
         # Read generically via pyogrio
-        from .common import build_collection, layer_from_props, make_transformer, normalize_layer, text_from_props, iter_points, apply_transform
-        from .gis import _transform_geom
+        from .common import build_collection, layer_from_props, make_transformer, normalize_layer, text_from_props, iter_points
+        from .gis import _features_from_geodataframe, _transform_geom as _tg
         mode, transformer, out_epsg = make_transformer(epsg, coordinate_mode)
         info = pyogrio.read_info(str(path))
         # try geopandas path
         try:
             df = pyogrio.read_dataframe(str(path))
-            from .gis import _features_from_geodataframe
             features, skipped, source_is_wgs84 = _features_from_geodataframe(df, Path(path).stem, info)
         except Exception:
             raise ConversionError("DGN could not be read by GDAL/pyogrio in this environment.")
@@ -88,7 +85,6 @@ def convert(path: Path, epsg: int | None = None, unit_scale: float = 1.0,
             if minx!=math.inf:
                 cx=(minx+maxx)/2.0; cy=(miny+maxy)/2.0
                 rot_cx=cx*unit_scale+offset_x; rot_cy=cy*unit_scale+offset_y
-        from .gis import _transform_geom as _tg
         out=[]
         for f in features:
             geom=f.get('geometry') or {}; props=dict(f.get('properties') or {})

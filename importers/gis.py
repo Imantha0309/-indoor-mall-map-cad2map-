@@ -22,9 +22,14 @@ from .common import (
     make_transformer,
     normalize_layer,
     point_in_polygon,
-    project_xy,
     text_from_props,
 )
+
+MAX_ZIP_UNCOMPRESSED_BYTES = 250 * 1024 * 1024
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + str(name).replace('"', '""') + '"'
 
 SUPPORTED = {".geojson", ".json", ".zip", ".gpkg", ".kml"}
 
@@ -366,13 +371,15 @@ def _kml_multigeometry(el, ns):
 
 
 def _read_gpkg(path: Path, fallback_layer: str):
-    # Read via sqlite3; parse minimal WKB. This avoids pyarrow/geopandas.
+    # Read via sqlite3 in read-only mode; parse minimal WKB. Avoids pyarrow/geopandas.
     try:
-        conn = sqlite3.connect(str(path))
+        conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     except Exception as e:
         raise ConversionError(f"Could not open GPKG: {e}") from e
     try:
         cur = conn.cursor()
+        cur.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")
+        valid_tables = {r[0] for r in cur.fetchall() if isinstance(r[0], str)}
         cur.execute("SELECT table_name, column_name FROM gpkg_geometry_columns")
         tables = cur.fetchall()
         if not tables:
@@ -381,13 +388,17 @@ def _read_gpkg(path: Path, fallback_layer: str):
         skipped = {}
         source_is_wgs84 = False
         for table_name, geom_col in tables:
-            # get columns
-            cur.execute(f"PRAGMA table_info('{table_name}')")
-            cols = [r[1] for r in cur.fetchall()]
+            if not isinstance(table_name, str) or table_name not in valid_tables:
+                skipped[str(table_name)] = skipped.get(str(table_name), 0) + 1
+                continue
+            qtable = _quote_ident(table_name)
+            # get columns from validated table identifier
+            cur.execute(f"PRAGMA table_info({qtable})")
+            cols = [r[1] for r in cur.fetchall() if isinstance(r[1], str)]
             if geom_col not in cols:
                 continue
-            col_list = ", ".join([f'"{c}"' for c in cols])
-            cur.execute(f'SELECT {col_list} FROM "{table_name}"')
+            col_list = ", ".join(_quote_ident(c) for c in cols)
+            cur.execute(f"SELECT {col_list} FROM {qtable}")
             for row in cur.fetchall():
                 rowd = dict(zip(cols, row))
                 geom_blob = rowd.pop(geom_col, None)
@@ -436,28 +447,44 @@ def _parse_gpkg_geom(blob):
         return None
 
 
+def _parse_wkb_type(geom_type: int) -> tuple[int, bool, bool, bool]:
+    """Decode EWKB/ISO WKB geometry type integer into (base, has_srid, has_z, has_m)."""
+    has_srid = bool(geom_type & 0x20000000)
+    ewkb_z = bool(geom_type & 0x80000000)
+    ewkb_m = bool(geom_type & 0x40000000)
+    raw_type = geom_type & 0x0FFFFFFF
+    iso_band = raw_type // 1000
+    base = raw_type % 1000
+    has_z = ewkb_z or iso_band in (1, 3)
+    has_m = ewkb_m or iso_band in (2, 3)
+    return base, has_srid, has_z, has_m
+
+
 def _wkb_to_geojson(wkb: bytes):
     if len(wkb) < 5:
         return None
     endian = wkb[0]
     fmt = '<' if endian == 1 else '>'
     geom_type = struct.unpack(fmt + 'I', wkb[1:5])[0]
-    # handle EWKB flags
-    has_srid = bool(geom_type & 0x20000000)
-    has_z = bool(geom_type & 0x80000000) or (geom_type & 0xFFFF) in (1001,1002,1003,1004,1005,1006,1007)
-    has_m = bool(geom_type & 0x40000000) or (geom_type & 0xFFFF) in (2001,2002,2003,2004,2005,2006,2007)
-    base = geom_type & 0xFF  # 1 point,2 line,3 poly,4 mpoint,5 mline,6 mpoly,7 collection
+    base, has_srid, has_z, has_m = _parse_wkb_type(geom_type)
     offset = 5
     if has_srid:
         offset += 4
     dims = 2 + (1 if has_z else 0) + (1 if has_m else 0)
 
     def read_point(off):
-        vals = struct.unpack(fmt + 'd' * dims, wkb[off:off + 8 * dims])
-        return off + 8 * dims, [float(vals[0]), float(vals[1])]
+        end = off + 8 * dims
+        if end > len(wkb):
+            raise ValueError("Truncated WKB point")
+        vals = struct.unpack(fmt + 'd' * dims, wkb[off:end])
+        return end, [float(vals[0]), float(vals[1])]
 
     def read_line(off):
+        if off + 4 > len(wkb):
+            raise ValueError("Truncated WKB length")
         (n,) = struct.unpack(fmt + 'I', wkb[off:off+4]); off += 4
+        if n > (len(wkb) - off) // (8 * dims):
+            raise ValueError("Invalid WKB vertex count")
         pts = []
         for _ in range(n):
             off, p = read_point(off)
@@ -471,6 +498,8 @@ def _wkb_to_geojson(wkb: bytes):
         _, pts = read_line(offset)
         return {"type": "LineString", "coordinates": pts}
     if base == 3:
+        if offset + 4 > len(wkb):
+            return None
         (n_rings,) = struct.unpack(fmt + 'I', wkb[offset:offset+4]); off = offset+4
         rings = []
         for _ in range(n_rings):
@@ -478,12 +507,16 @@ def _wkb_to_geojson(wkb: bytes):
             rings.append(ring)
         return {"type": "Polygon", "coordinates": rings}
     if base in (4,5,6,7):
+        if offset + 4 > len(wkb):
+            return None
         (n,) = struct.unpack(fmt + 'I', wkb[offset:offset+4]); off = offset+4
         parts = []
         for _ in range(n):
             child = _wkb_to_geojson(wkb[off:])
-            # need to advance offset; reparse size by walking
-            off = _wkb_advance(wkb, off, fmt if endian == 1 else fmt)
+            next_off = _wkb_advance(wkb, off)
+            if next_off <= off:
+                break
+            off = next_off
             if child:
                 parts.append(child)
         mapping = {4: 'MultiPoint', 5: 'MultiLineString', 6: 'MultiPolygon', 7: 'GeometryCollection'}
@@ -492,24 +525,20 @@ def _wkb_to_geojson(wkb: bytes):
         # flatten coords
         coords = []
         for p in parts:
-            if p.get('type') == 'Point': coords.append(p['coordinates'])
-            elif p.get('type') == 'LineString': coords.append(p['coordinates'])
-            elif p.get('type') == 'Polygon': coords.append(p['coordinates'])
+            if p.get('type') in ('Point', 'LineString', 'Polygon'):
+                coords.append(p['coordinates'])
         return {"type": mapping[base], "coordinates": coords}
     return None
 
 
-def _wkb_advance(wkb: bytes, offset: int, _fmt_hint: str) -> int:
+def _wkb_advance(wkb: bytes, offset: int) -> int:
     # Walk a WKB geometry to find its end.
     if offset + 5 > len(wkb):
         return len(wkb)
     endian = wkb[offset]
     fmt = '<' if endian == 1 else '>'
     geom_type = struct.unpack(fmt + 'I', wkb[offset+1:offset+5])[0]
-    has_srid = bool(geom_type & 0x20000000)
-    has_z = bool(geom_type & 0x80000000) or (geom_type & 0xFFFF) in (1001,1002,1003,1004,1005,1006,1007)
-    has_m = bool(geom_type & 0x40000000) or (geom_type & 0xFFFF) in (2001,2002,2003,2004,2005,2006,2007)
-    base = geom_type & 0xFF
+    base, has_srid, has_z, has_m = _parse_wkb_type(geom_type)
     off = offset + 5
     if has_srid:
         off += 4
@@ -517,52 +546,59 @@ def _wkb_advance(wkb: bytes, offset: int, _fmt_hint: str) -> int:
     if base == 1:
         return off + 8 * dims
     if base == 2:
+        if off + 4 > len(wkb):
+            return len(wkb)
         (n,) = struct.unpack(fmt + 'I', wkb[off:off+4]); return off + 4 + n * 8 * dims
     if base == 3:
+        if off + 4 > len(wkb):
+            return len(wkb)
         (n_rings,) = struct.unpack(fmt + 'I', wkb[off:off+4]); off += 4
         for _ in range(n_rings):
+            if off + 4 > len(wkb):
+                return len(wkb)
             (n,) = struct.unpack(fmt + 'I', wkb[off:off+4]); off += 4 + n * 8 * dims
         return off
     if base in (4,5,6,7):
+        if off + 4 > len(wkb):
+            return len(wkb)
         (n,) = struct.unpack(fmt + 'I', wkb[off:off+4]); off += 4
         for _ in range(n):
-            off = _wkb_advance(wkb, off, fmt)
+            next_off = _wkb_advance(wkb, off)
+            if next_off <= off:
+                return len(wkb)
+            off = next_off
         return off
     return len(wkb)
 
 
 def _read_shapefile_zip(path: Path, fallback_layer: str):
-    pyogrio = _require_pyogrio()
-    # find .shp inside zip
+    # find .shp inside zip and guard against zip bombs / path traversal
     with zipfile.ZipFile(str(path)) as z:
-        names = [n for n in z.namelist() if n.lower().endswith('.shp')]
+        infos = z.infolist()
+        total_uncompressed = sum(i.file_size for i in infos)
+        if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES:
+            raise ConversionError("ZIP expands beyond 250 MB safety limit.")
+        for info in infos:
+            if info.filename.startswith(("/", "\\")) or ".." in Path(info.filename).parts:
+                raise ConversionError("ZIP contains unsafe file paths.")
+        names = [i.filename for i in infos if i.filename.lower().endswith('.shp')]
     if not names:
         raise ConversionError("ZIP does not contain a .shp file.")
     # prefer shortest path (top-level)
     names.sort(key=lambda n: (n.count('/'), len(n)))
     shp_name = names[0]
     vsi = f"/vsizip/{Path(path).as_posix()}/{shp_name}"
+    pyogrio = _require_pyogrio()
     try:
         info = pyogrio.read_info(vsi)
-        # read as GeoJSON via pyogrio? read_dataframe unavailable. Use raw+WKB.
-        # pyogrio.read_arrow would be nice but pyarrow may be missing.
-        try:
-            import pyarrow  # noqa
-            table = pyogrio.read_arrow(vsi)
-            return _features_from_arrow(table, fallback_layer, info)
-        except Exception:
-            pass
-        # fallback: use ogrio raw read not present. Try read_dataframe (needs geopandas)
         try:
             df = pyogrio.read_dataframe(vsi)
-            return _features_from_geodataframe(df, fallback_layer, info)
-        except Exception:
-            pass
-        # last fallback: use python shapefile? not installed.
-        raise ConversionError(
-            "Could not read zipped shapefile. Install pyarrow or geopandas for full shapefile support, "
-            "or export to GeoJSON."
-        )
+        except Exception as exc:
+            raise ConversionError(
+                "Zipped shapefile import is unavailable in this environment (requires geopandas + pyogrio). "
+                "Export your shapefile to GeoJSON or GeoPackage (.gpkg) and upload that instead."
+            ) from exc
+        return _features_from_geodataframe(df, fallback_layer, info)
     except ConversionError:
         raise
     except Exception as e:

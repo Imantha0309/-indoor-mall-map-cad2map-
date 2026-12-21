@@ -131,14 +131,6 @@ def _elements_in_storey(model, storey, ifc_type):
                     out.append(el)
     except Exception:
         pass
-    if not out:
-        # fallback: filter by storey via decomposition
-        try:
-            for el in model.by_type(ifc_type):
-                # best effort
-                pass
-        except Exception:
-            pass
     return out
 
 

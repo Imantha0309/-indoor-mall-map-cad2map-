@@ -139,18 +139,36 @@ def _line(coords, layer, typ, el):
     return {"type":"Feature","properties":{"layer":normalize_layer(layer, 'svg'),"type":typ,"color": _color(el, '#3388ff')},"geometry":{"type":"LineString","coordinates":coords}}
 
 
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+_FUNC_COLOR_RE = re.compile(r"^(?:rgb|rgba|hsl|hsla)\(\s*[\d.\s,%/-]+\s*\)$", re.IGNORECASE)
+_NAMED_COLOR_RE = re.compile(r"^[a-zA-Z]{3,24}$")
+_DISALLOWED_COLORS = {"none", "transparent", "inherit", "initial", "unset", "currentcolor"}
+
+
+def _sanitize_color(value: str | None) -> str | None:
+    if not value:
+        return None
+    val = str(value).strip()
+    if not val or val.lower() in _DISALLOWED_COLORS:
+        return None
+    if _HEX_COLOR_RE.fullmatch(val) or _FUNC_COLOR_RE.fullmatch(val) or _NAMED_COLOR_RE.fullmatch(val):
+        return val
+    return None
+
+
 def _color(el, default):
-    stroke = el.get('stroke')
-    if stroke and stroke not in ('none','transparent'):
-        return stroke
-    fill = el.get('fill')
-    if fill and fill not in ('none','transparent'):
-        return fill
+    for attr in ('stroke', 'fill'):
+        c = _sanitize_color(el.get(attr))
+        if c:
+            return c
     # try style
-    style = el.get('style','')
-    m = re.search(r'stroke\s*:\s*([^;]+)', style)
-    if m and m.group(1).strip() not in ('none','transparent'):
-        return m.group(1).strip()
+    style = el.get('style', '')
+    for prop in ('stroke', 'fill'):
+        m = re.search(rf'\b{prop}\s*:\s*([^;]+)', style, re.IGNORECASE)
+        if m:
+            c = _sanitize_color(m.group(1))
+            if c:
+                return c
     return default
 
 
@@ -195,9 +213,7 @@ def _path_to_geoms(d: str, tx):
         if cmd in ('M','m'):
             x = num(); y = num()
             if x is None or y is None: break
-            if cmd == 'm' and current:  # relative to current point
-                cx, cy = cx + x, cy + y
-            elif cmd == 'm':
+            if cmd == 'm':
                 cx, cy = cx + x, cy + y
             else:
                 cx, cy = x, y

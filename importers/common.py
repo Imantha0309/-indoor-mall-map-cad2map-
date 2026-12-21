@@ -64,14 +64,8 @@ def apply_transform(x: float, y: float, unit_scale: float, offset_x: float, offs
 def project_xy(x: float, y: float, *, mode: str, transformer, unit_scale: float,
                offset_x: float, offset_y: float, rotation_deg: float,
                rot_cx: float, rot_cy: float, source_is_wgs84: bool = False):
-    if mode == "indoor":
-        return apply_transform(x, y, unit_scale, offset_x, offset_y, rotation_deg, rot_cx, rot_cy)
-    # EPSG mode
-    sx = x * unit_scale + offset_x
-    sy = y * unit_scale + offset_y
-    if rotation_deg:
-        sx, sy = apply_transform(x, y, unit_scale, offset_x, offset_y, rotation_deg, rot_cx, rot_cy)
-    if source_is_wgs84:
+    sx, sy = apply_transform(x, y, unit_scale, offset_x, offset_y, rotation_deg, rot_cx, rot_cy)
+    if mode == "indoor" or source_is_wgs84:
         return sx, sy
     return transformer.transform(sx, sy)
 
