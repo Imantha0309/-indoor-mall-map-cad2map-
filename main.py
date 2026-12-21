@@ -1805,3 +1805,22 @@ def index():
 
 app.mount("/static", StaticFiles(directory=BASE / "static"), name="static")
 
+
+# --- serverless path handling -------------------------------------------------
+# Vercel rewrites every request to /api/index; expose the FastAPI app under the
+# original path so routes and static files keep working.
+class _VercelPathPrefix:
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") == "http" and (scope.get("path") or "").startswith("/api/index"):
+            scope = dict(scope)
+            path = scope["path"][len("/api/index"):] or "/"
+            scope["path"] = path
+            scope["raw_path"] = path.encode()
+        await self.inner(scope, receive, send)
+
+
+app = _VercelPathPrefix(app)
+
