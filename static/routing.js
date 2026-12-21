@@ -6,7 +6,7 @@
  *   floors: [{
  *     id, label,
  *     outline: [[x,y],...]        // outer boundary of walkable area (optional)
- *     stores:  [{id, name, polygon:[[x,y],...]}],
+ *     spaces:  [{id, name, polygon:[[x,y],...]}],   // v2 name; `stores` accepted as alias
  *     voids:   [[[x,y],...]],     // atrium / non-walkable polygons (optional)
  *     connectors: [{id, type:'stairs'|'lift'|'escalator', x, y}],
  *     entrance: {x,y} | null
@@ -14,17 +14,18 @@
  * }
  * Connectors with the same id on different floors are the same vertical shaft.
  *
- * const router = MallRouting.createRouter(model);
+ * const router = MallRouting.createRouter(model);   // also exposed as IndoorRouting
  * router.route({
- *   from: {floor, entrance:true} | {floor, storeId} | {floor, x, y},
- *   to:   {floor, storeId},
+ *   from: {floor, entrance:true} | {floor, spaceId} | {floor, storeId} | {floor, x, y},
+ *   to:   {floor, spaceId} | {floor, storeId},   // spaceId is the v2 name; storeId kept as alias
  *   avoidStairs: false,                  // step-free: lifts only
  *   blocked: ['3|STAIR_A', 'LIFT_B']     // "floor|id" or "id" (all floors)
  * }) -> { ok, reason?, length, steps:[{text,floor,type}], legs:[{floor,points:[[x,y]..]}] }
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.MallRouting = factory();
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else { root.MallRouting = api; root.IndoorRouting = api; }
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
@@ -32,6 +33,7 @@
   const LEVEL_COST = { stairs: 3, escalator: 1.5, lift: 2 };
   const LEVEL_UNIT = 0.12;                      // fraction of floor span per level
   const NEAR_WALL_PENALTY = 0.6;                // keeps paths off walls
+  const ROOM_PENALTY = 3;                       // discourages cutting through rooms
   const TYPE_NAME = { stairs: 'Stairs', escalator: 'Escalator', lift: 'Lift' };
 
   function pip(x, y, poly) {
@@ -75,12 +77,19 @@
     }
   }
 
+  function spacesOf(floor) {
+    return (floor.spaces && floor.spaces.length) ? floor.spaces : (floor.stores || []);
+  }
+
   function buildGrid(floor) {
     const pts = [];
     (floor.outline || []).forEach(p => pts.push(p));
-    floor.stores.forEach(s => s.polygon.forEach(p => pts.push(p)));
+    spacesOf(floor).forEach(s => s.polygon.forEach(p => pts.push(p)));
     floor.connectors.forEach(c => pts.push([c.x, c.y]));
     if (floor.entrance) pts.push([floor.entrance.x, floor.entrance.y]);
+    const wallLines = (floor.walls || []).filter(w => Array.isArray(w) && w.length >= 2);
+    wallLines.forEach(w => w.forEach(p => pts.push(p)));
+    (floor.doors || []).forEach(d => pts.push(d));
     let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
     pts.forEach(([x, y]) => { minx = Math.min(minx, x); miny = Math.min(miny, y); maxx = Math.max(maxx, x); maxy = Math.max(maxy, y); });
     const span = Math.max(maxx - minx, maxy - miny) || 1;
@@ -88,8 +97,10 @@
     minx -= pad; miny -= pad; maxx += pad; maxy += pad;
     const cell = span / GRID_CELLS;
     const nx = Math.ceil((maxx - minx) / cell) + 1, ny = Math.ceil((maxy - miny) / cell) + 1;
-    const blocked = new Uint8Array(nx * ny);      // 0 free, 1 wall/void/outside, 2 store
+    const blocked = new Uint8Array(nx * ny);      // 0 free, 1 wall/void/outside, 2 space barrier (v1)
     const owner = new Int16Array(nx * ny).fill(-1);
+    const spaces = spacesOf(floor);
+    const hasWalls = wallLines.length > 0;
     for (let j = 0; j < ny; j++) {
       for (let i = 0; i < nx; i++) {
         const x = minx + (i + 0.5) * cell, y = miny + (j + 0.5) * cell, idx = j * nx + i;
@@ -97,8 +108,15 @@
         let hit = false;
         for (const v of floor.voids || []) if (pip(x, y, v)) { hit = true; break; }
         if (hit) { blocked[idx] = 1; continue; }
-        for (let k = 0; k < floor.stores.length; k++) {
-          if (pip(x, y, floor.stores[k].polygon)) { blocked[idx] = 2; owner[idx] = k; break; }
+        for (let k = 0; k < spaces.length; k++) {
+          if (pip(x, y, spaces[k].polygon)) {
+            owner[idx] = k;
+            // With real walls, rooms are walkable (walls do the blocking) and
+            // passing through them is merely penalised. Without walls, keep
+            // the v1 behaviour where rooms are barriers.
+            if (!hasWalls) blocked[idx] = 2;
+            break;
+          }
         }
       }
     }
@@ -109,6 +127,34 @@
         const a = i + di, b = j + dj;
         if (a < 0 || b < 0 || a >= nx || b >= ny || blocked[b * nx + a]) { near[j * nx + i] = 1; break; }
       }
+    }
+    // Walls are hard obstacles; doors are openings carved out of them.
+    if (wallLines.length) {
+      const wallMask = new Uint8Array(nx * ny);
+      const mark = (x, y, r) => {
+        const ci = Math.floor((x - minx) / cell), cj = Math.floor((y - miny) / cell);
+        for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+          const a = ci + di, b = cj + dj;
+          if (a < 0 || b < 0 || a >= nx || b >= ny) continue;
+          wallMask[b * nx + a] = 1;
+        }
+      };
+      for (const w of wallLines) for (let i = 1; i < w.length; i++) {
+        const [x0, y0] = w[i - 1], [x1, y1] = w[i];
+        const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (cell * 0.5)));
+        for (let s = 0; s <= steps; s++) mark(x0 + (x1 - x0) * s / steps, y0 + (y1 - y0) * s / steps, 0);
+      }
+      for (let i = 0; i < blocked.length; i++) if (wallMask[i]) { blocked[i] = 1; owner[i] = -1; }
+      const carve = (x, y, r) => {
+        const ci = Math.floor((x - minx) / cell), cj = Math.floor((y - miny) / cell);
+        for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) {
+          const a = ci + di, b = cj + dj;
+          if (a < 0 || b < 0 || a >= nx || b >= ny) continue;
+          const idx = b * nx + a;
+          if (wallMask[idx]) blocked[idx] = 0;
+        }
+      };
+      for (const d of (floor.doors || [])) carve(d[0], d[1], 3);
     }
     return { minx, miny, cell, nx, ny, blocked, owner, near };
   }
@@ -163,7 +209,8 @@
           const v = vy * g.nx + vx;
           if (!passable(g, v, allowed)) continue;
           if (dx && dy && (!passable(g, uy * g.nx + vx, allowed) || !passable(g, vy * g.nx + ux, allowed))) continue; // no corner cutting
-          const nd = d + w * (1 + (g.near[v] ? NEAR_WALL_PENALTY : 0));
+          const roomPen = (g.owner[v] >= 0 && !allowed.has(g.owner[v])) ? ROOM_PENALTY : 0;
+          const nd = d + w * (1 + (g.near[v] ? NEAR_WALL_PENALTY : 0) + roomPen);
           if (nd < dist[v]) { dist[v] = nd; prev[v] = u; h.push(nd, v); }
         }
       }
@@ -176,11 +223,8 @@
       for (let s = 0; s <= steps; s++) {
         const x = ax + ((bx - ax) * s) / steps, y = ay + ((by - ay) * s) / steps;
         const [ci, cj] = toCell(g, x, y);
-        for (let dj = 0; dj <= 0; dj++) {
-          const idx = (cj + dj) * g.nx + ci;
-          if (!passable(g, idx, allowed)) return false;
-          if (g.near[idx] === 1 && g.blocked[idx] !== 0) return false;
-        }
+        const idx = cj * g.nx + ci;
+        if (!passable(g, idx, allowed)) return false;
       }
       return true;
     }
@@ -206,21 +250,25 @@
       const to = opts.to, from = opts.from;
       const toF = floorById.get(to.floor), fromF = floorById.get(from.floor);
       if (!toF || !fromF) return { ok: false, reason: 'Unknown floor.' };
-      const destIdx = toF.f.stores.findIndex(s => s.id === to.storeId);
-      if (destIdx < 0) return { ok: false, reason: 'Destination store not found.' };
+      const destId = to.spaceId != null ? to.spaceId : to.storeId;
+      const destSpaces = spacesOf(toF.f);
+      const destIdx = destSpaces.findIndex(s => String(s.id) === String(destId));
+      if (destIdx < 0) return { ok: false, reason: 'Destination space not found.' };
 
       // Start point
       let sx, sy, startStore = -1, startLabel = 'your location';
-      if (from.storeId != null) {
-        startStore = fromF.f.stores.findIndex(s => s.id === from.storeId);
-        if (startStore < 0) return { ok: false, reason: 'Start store not found.' };
-        [sx, sy] = centroid(fromF.f.stores[startStore].polygon); startLabel = fromF.f.stores[startStore].name;
+      const startId = from.spaceId != null ? from.spaceId : from.storeId;
+      if (startId != null) {
+        const startSpaces = spacesOf(fromF.f);
+        startStore = startSpaces.findIndex(s => String(s.id) === String(startId));
+        if (startStore < 0) return { ok: false, reason: 'Start space not found.' };
+        [sx, sy] = centroid(startSpaces[startStore].polygon); startLabel = startSpaces[startStore].name;
       } else if (from.entrance) {
         if (!fromF.f.entrance) return { ok: false, reason: 'No entrance on the start floor.' };
         sx = fromF.f.entrance.x; sy = fromF.f.entrance.y; startLabel = 'the entrance';
       } else { sx = from.x; sy = from.y; }
-      const [dx, dy] = centroid(toF.f.stores[destIdx].polygon);
-      const destName = toF.f.stores[destIdx].name;
+      const [dx, dy] = centroid(destSpaces[destIdx].polygon);
+      const destName = destSpaces[destIdx].name;
 
       // Meta nodes
       const nodes = new Map();       // key -> {key, floor(index), id, type, x, y}
@@ -250,7 +298,7 @@
           if (!nodeCell.has(m.key)) {
             let idx;
             if (m.special === 'S' && startStore >= 0) { const [ci, cj] = toCell(g, m.x, m.y); idx = cj * g.nx + ci; }
-            else if (m.special === 'D') { const [ci, cj] = toCell(g, m.x, m.y); idx = cj * g.nx + ci; }
+            else if (m.special === 'D') { const [ci, cj] = toCell(g, m.x, m.y); idx = cj * g.nx + ci; if (g.blocked[idx] === 1) idx = snap(g, m.x, m.y, allowed); }
             else idx = snap(g, m.x, m.y, allowed);
             nodeCell.set(m.key, idx);
           }
@@ -287,14 +335,14 @@
         }
       }
       if (!done.has('D') && !dist.has('D')) {
-        return { ok: false, reason: opts.avoidStairs ? 'No step-free route found.' : 'No route found (a connector may be blocked).' };
+        return { ok: false, reason: opts.avoidStairs ? 'No step-free route found.' : 'No route found. Rooms may be sealed: configure doors/openings in the editor, or block/unblock connectors.' };
       }
 
       // Rebuild
       const seq = []; for (let k = 'D'; k; k = prev.has(k) ? prev.get(k).from : null) { seq.push({ key: k, via: prev.get(k) }); if (k === 'S') break; }
       seq.reverse();
       const legs = [], steps = []; let total = 0;
-      steps.push({ text: from.storeId != null ? `Start at ${startLabel}` : (from.entrance ? 'Start at the entrance' : 'Start here'), floor: floors[fromF.i].id, type: 'start' });
+      steps.push({ text: startId != null ? `Start at ${startLabel}` : (from.entrance ? 'Start at the entrance' : 'Start here'), floor: floors[fromF.i].id, type: 'start' });
       for (let q = 1; q < seq.length; q++) {
         const a = nodes.get(seq[q - 1].key), b = nodes.get(seq[q].key), via = seq[q].via;
         if (via.kind === 'walk') {

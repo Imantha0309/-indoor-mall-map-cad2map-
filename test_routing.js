@@ -65,6 +65,24 @@ const blockedId = kind + walkTo;
 const re = router.route({ from: { floor: 1, entrance: true }, to: { floor: 2, storeId: byName(2, 'Denim Lab') }, blocked: [blockedId] });
 show('after blocking ' + blockedId, re); assert(re.ok);
 assert(re.steps.find(s => s.type === 'walk').text !== base.steps.find(s => s.type === 'walk').text, 'route did not change');
+// 7. v2 spaceId alias (same API as storeId)
+const r7 = router.route({ from: { floor: 1, entrance: true }, to: { floor: 1, spaceId: byName(1, 'Book Haven') } });
+show('spaceId alias L1 entrance -> Book Haven', r7); assert(r7.ok, 'spaceId alias should route');
+assert.strictEqual(checkLegs(r7, 1, byName(1, 'Book Haven')), 0);
+
+// 8. v2 model with spaces only (no stores alias)
+const v2model = { floors: [{
+  id: 'L1', label: 'Level 1', outline: [[0, 0], [100, 0], [100, 100], [0, 100]],
+  spaces: [
+    { id: 'A', name: 'Room A', polygon: [[10, 10], [20, 10], [20, 20], [10, 20]] },
+    { id: 'B', name: 'Room B', polygon: [[80, 80], [90, 80], [90, 90], [80, 90]] },
+  ],
+  voids: [], connectors: [], entrance: { x: 50, y: 5 },
+}] };
+const v2router = R.createRouter(v2model);
+const r8 = v2router.route({ from: { floor: 'L1', entrance: true }, to: { floor: 'L1', spaceId: 'B' } });
+show('v2 spaces-only L1 entrance -> Room B', r8); assert(r8.ok, 'spaces-only model should route');
+
 console.log('\nALL TESTS PASSED');
 require('fs').writeFileSync('route_l1_l3.json', JSON.stringify(r2));
 require('fs').writeFileSync('route_l5_l2.json', JSON.stringify(r3));

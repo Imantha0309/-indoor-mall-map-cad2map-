@@ -8,6 +8,10 @@ from pathlib import Path
 
 import ezdxf
 
+from config import FLOOR_PREFIX_RE, floor_label as _floor_label, floor_sort_key as _floor_sort, norm_floor_id as _norm_floor_id
+
+SCHEMA_VERSION = 2
+
 
 def _point_in_poly(pt, poly):
     x, y = pt
@@ -45,39 +49,6 @@ def _bbox(poly):
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _norm_floor_id(token: str) -> str:
-    t = str(token or "").strip().upper()
-    if not t:
-        return ""
-    if t in ("G", "GF", "GROUND"):
-        return "G"
-    m = re.match(r"^L?\s*(\d+)$", t)
-    if m:
-        return f"L{int(m.group(1))}"
-    m = re.match(r"^LEVEL\s*(\d+)$", t)
-    if m:
-        return f"L{int(m.group(1))}"
-    return t
-
-
-def _floor_label(fid: str) -> str:
-    if fid == "G":
-        return "Ground Floor"
-    m = re.match(r"^L(\d+)$", fid)
-    if m:
-        return f"Level {int(m.group(1))}"
-    return fid
-
-
-def _floor_sort(fid: str):
-    if fid == "G":
-        return (0, 0)
-    m = re.match(r"^L(\d+)$", fid)
-    if m:
-        return (1, int(m.group(1)))
-    return (2, fid)
-
-
 def _detect_prefix(layer: str, prefix_pattern: str | None = None) -> tuple[str | None, str | None]:
     name = str(layer or "")
     # configurable pattern: regex with named groups floor/role OR simple prefix like L1_
@@ -92,9 +63,9 @@ def _detect_prefix(layer: str, prefix_pattern: str | None = None) -> tuple[str |
                     return floor, role
         except re.error:
             pass
-    m = re.match(r"^(G|GF|L\d+|LEVEL\s*\d+)[ _-](.+)$", name, flags=re.IGNORECASE)
+    m = FLOOR_PREFIX_RE.match(name)
     if m:
-        return _norm_floor_id(m.group(1)), m.group(2).upper()
+        return _norm_floor_id(m.group("floor")), m.group("role").upper()
     return None, None
 
 
@@ -142,6 +113,7 @@ def _extract_floor(entities, floor_id: str, label: str | None = None, subtitle: 
     texts_unit = []
     voids = []
     walls = []
+    wall_lines = []
     conns = []
     wc = []
     entrance = None
@@ -174,15 +146,19 @@ def _extract_floor(entities, floor_id: str, label: str | None = None, subtitle: 
             pg = _poly_from_entity(e)
             if pg:
                 voids.append(pg)
-        elif role_u in ("WALLS", "CORRIDOR", "WALL", "OUTLINE") and dxft in ("LWPOLYLINE", "POLYLINE"):
+        elif ("WALL" in role_u or role_u in ("CORRIDOR", "OUTLINE")) and dxft in ("LINE", "LWPOLYLINE", "POLYLINE"):
             pg = _poly_from_entity(e)
+            if pg is None and dxft == "LINE":
+                s, end = e.dxf.start, e.dxf.end
+                pg = [[float(s.x), float(s.y)], [float(end.x), float(end.y)]]
             if pg:
-                walls.append(pg)
+                wall_lines.append(pg)
+                if len(pg) >= 3:
+                    walls.append(pg)
         elif role_u == "FACILITIES" and dxft == "INSERT":
             name = str(getattr(e.dxf, "name", "") or "")
             ins = e.dxf.insert
-            s = 4.0 if name.upper().startswith("ENTRANCE") else (2.5 if name.upper().startswith("LIFT") else 3.0)
-            x, y = float(ins.x) + s / 2.0, float(ins.y) + s / 2.0
+            x, y = float(ins.x), float(ins.y)
             uname = name.upper()
             if uname.startswith("ENTRANCE") or uname == "ENTRANCE_MAIN":
                 entrance = {"x": x, "y": y}
@@ -206,7 +182,7 @@ def _extract_floor(entities, floor_id: str, label: str | None = None, subtitle: 
                 break
         stores.append({"id": f"{floor_id}-S{i}", "name": name, "code": code, "polygon": pg})
 
-    # outline = innermost wall rectangle (smallest bbox area)
+    # outline = outermost wall rectangle (largest bbox area)
     outline = None
     if walls:
         best = None
@@ -216,7 +192,7 @@ def _extract_floor(entities, floor_id: str, label: str | None = None, subtitle: 
             area = max(0, maxx-minx) * max(0, maxy-miny)
             if area <= 0:
                 continue
-            if best_area is None or area < best_area:
+            if best_area is None or area > best_area:
                 best_area = area
                 best = [[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy]]
         outline = best
@@ -238,6 +214,7 @@ def _extract_floor(entities, floor_id: str, label: str | None = None, subtitle: 
         "label": label or _floor_label(floor_id),
         "subtitle": subtitle or "",
         "outline": outline,
+        "walls": wall_lines,
         "stores": stores,
         "voids": voids,
         "connectors": conns,
@@ -276,7 +253,7 @@ def build_model_from_dxf(path: Path, prefix_pattern: str | None = None) -> dict:
         # single floor DXF (no prefixes)
         floors.append(_extract_floor(no_prefix, "L1", label="Level 1"))
 
-    return {"floors": floors}
+    return normalize_model_v2({"floors": floors})
 
 
 def build_model_for_project(project_dir: Path, prefix_pattern: str | None = None) -> dict:
@@ -328,7 +305,7 @@ def build_model_for_project(project_dir: Path, prefix_pattern: str | None = None
                 floors.extend(model.get("floors") or [])
         # dedupe/sort
         floors = sorted(floors, key=lambda f: _floor_sort(str(f.get("id"))))
-        return {"floors": floors}
+        return normalize_model_v2({"floors": floors}, building={"id": manifest.get("id"), "name": manifest.get("name")})
 
     # single DXF
     model = build_model_from_dxf(dxf_files[0], prefix_pattern=prefix_pattern)
@@ -340,4 +317,295 @@ def build_model_for_project(project_dir: Path, prefix_pattern: str | None = None
         fid = _norm_floor_id(name) or "L1"
         model["floors"][0]["id"] = fid
         model["floors"][0]["label"] = _floor_label(fid)
-    return model
+    model.setdefault("yAxis", "up")
+    return normalize_model_v2(model, building={"id": manifest.get("id"), "name": manifest.get("name")})
+
+
+def build_model_from_directory(geojson: dict) -> dict:
+    """Build canonical NavigationModel JSON from directory.geojson for non-DXF formats."""
+    features = geojson.get("features") if isinstance(geojson, dict) else []
+    if not isinstance(features, list):
+        features = []
+    default_floor = ((geojson.get("properties") or {}).get("defaultFloor")) if isinstance(geojson, dict) else "L1"
+    default_floor = default_floor or "L1"
+
+    by_floor: dict[str, dict] = {}
+
+    def ensure_floor(raw_fid: str) -> dict:
+        fid = _norm_floor_id(raw_fid) or _norm_floor_id(default_floor) or "L1"
+        if fid not in by_floor:
+            by_floor[fid] = {
+                "id": fid,
+                "label": _floor_label(fid),
+                "subtitle": "",
+                "outline": None,
+                "voids": [],
+                "stores": [],
+                "connectors": [],
+                "wc": [],
+                "entrance": None,
+                "_walls": [],
+                "_wall_lines": [],
+                "_furniture": [],
+                "_doors": [],
+                "_all_pts": [],
+            }
+        return by_floor[fid]
+
+    for feat in features:
+        if not isinstance(feat, dict):
+            continue
+        p = feat.get("properties") or {}
+        g = feat.get("geometry") or {}
+        gtype = g.get("type")
+        coords = g.get("coordinates")
+        fl = ensure_floor(str(p.get("floor") or p.get("_floor") or default_floor))
+        kind = str(p.get("kind") or "").lower()
+
+        if kind == "store" and gtype == "Polygon" and coords:
+            ring = [[float(pt[0]), float(pt[1])] for pt in (coords[0] or []) if isinstance(pt, (list, tuple)) and len(pt) >= 2]
+            if len(ring) >= 3:
+                space = {
+                    "id": str(p.get("id") or p.get("unitCode") or f"{fl['id']}-S{len(fl['stores']) + 1}"),
+                    "name": str(p.get("name") or p.get("unitCode") or "Store"),
+                    "code": str(p.get("unitCode") or p.get("code") or ""),
+                    "polygon": ring,
+                }
+                for key in ("category", "spaceType", "description", "accessibility", "navigation", "iconType",
+                            "confidence", "evidence", "needsReview", "autoDetected"):
+                    if p.get(key) is not None:
+                        space[key] = p[key]
+                fl["stores"].append(space)
+        elif kind == "amenity" and str(p.get("type") or "").lower() == "atrium" and gtype == "Polygon" and coords:
+            ring = [[float(pt[0]), float(pt[1])] for pt in (coords[0] or []) if isinstance(pt, (list, tuple)) and len(pt) >= 2]
+            if len(ring) >= 3:
+                fl["voids"].append(ring)
+        elif kind == "facility":
+            t = str(p.get("type") or p.get("facilityType") or "").lower()
+            pt_xy = None
+            if gtype == "Point" and isinstance(coords, (list, tuple)) and len(coords) >= 2:
+                pt_xy = (float(coords[0]), float(coords[1]))
+            elif gtype == "Polygon" and coords and coords[0]:
+                ring = [q for q in coords[0] if isinstance(q, (list, tuple)) and len(q) >= 2]
+                if ring:
+                    pt_xy = (sum(float(q[0]) for q in ring) / len(ring), sum(float(q[1]) for q in ring) / len(ring))
+            if pt_xy is None:
+                continue
+            fl["_all_pts"].append([pt_xy[0], pt_xy[1]])
+            block = str(p.get("blockName") or p.get("name") or "").upper()
+            m = re.match(r"^(STAIR|LIFT|ELEVATOR|ESC|ESCALATOR)_(.+)$", block)
+            if t in ("wc", "toilet", "restroom") or block.startswith("WC"):
+                fl["wc"].append({"x": pt_xy[0], "y": pt_xy[1]})
+                continue
+            if t == "entrance" or block.startswith("ENTRANCE"):
+                if fl["entrance"] is None:
+                    fl["entrance"] = {"x": pt_xy[0], "y": pt_xy[1]}
+                continue
+            if t == "door" or block.startswith(("DOOR", "PUERTA")):
+                fl["_doors"].append([pt_xy[0], pt_xy[1]])
+                continue
+            conn_type = "lift" if t == "elevator" else t
+            if conn_type in ("stairs", "lift", "escalator") or m:
+                if conn_type not in ("stairs", "lift", "escalator"):
+                    if m and m.group(1).startswith("ESC"):
+                        conn_type = "escalator"
+                    elif m and (m.group(1) == "LIFT" or m.group(1).startswith("ELEV")):
+                        conn_type = "lift"
+                    else:
+                        conn_type = "stairs"
+                cid = str(p.get("connectorId") or "")
+                if not cid and m:
+                    prefix = "ESC" if m.group(1).startswith("ESC") else ("LIFT" if (m.group(1) == "LIFT" or m.group(1).startswith("ELEV")) else "STAIR")
+                    cid = f"{prefix}_{m.group(2)}"
+                if not cid:
+                    cid = f"{conn_type.upper()}_{len(fl['connectors']) + 1}"
+                fl["connectors"].append({"id": cid, "type": conn_type, "x": pt_xy[0], "y": pt_xy[1]})
+        elif kind in ("wall", "corridor", "structure") and gtype == "Polygon" and coords:
+            ring = [[float(pt[0]), float(pt[1])] for pt in (coords[0] or []) if isinstance(pt, (list, tuple)) and len(pt) >= 2]
+            if len(ring) >= 3:
+                fl["_walls"].append(ring)
+                fl["_wall_lines"].append(ring if ring[0] == ring[-1] else ring + [ring[0]])
+        elif kind == "wall" and gtype == "LineString" and coords:
+            line = []
+            for q in coords:
+                if isinstance(q, (list, tuple)) and len(q) >= 2:
+                    line.append([float(q[0]), float(q[1])])
+            if len(line) >= 2:
+                fl["_wall_lines"].append(line)
+            for q in line:
+                fl["_all_pts"].append(q)
+        elif kind == "shape" and gtype == "Polygon" and coords:
+            for q in (coords[0] or []):
+                if isinstance(q, (list, tuple)) and len(q) >= 2:
+                    fl["_all_pts"].append([float(q[0]), float(q[1])])
+        elif kind == "furniture" and gtype in ("Polygon", "LineString") and coords:
+            pts = (coords[0] if gtype == "Polygon" else coords) or []
+            line = [[float(pt[0]), float(pt[1])] for pt in pts if isinstance(pt, (list, tuple)) and len(pt) >= 2]
+            if len(line) >= 2:
+                if gtype == "Polygon" and line[0] != line[-1]:
+                    line.append(line[0])
+                fl["_furniture"].append(line)
+
+    out_floors = []
+    for fid in sorted(by_floor.keys(), key=_floor_sort):
+        fl = by_floor[fid]
+        walls = fl.pop("_walls")
+        wall_lines = fl.pop("_wall_lines")
+        furniture = fl.pop("_furniture")
+        doors = fl.pop("_doors")
+        all_pts = fl.pop("_all_pts")
+        fl["walls"] = wall_lines
+        fl["furniture"] = furniture
+        fl["doors"] = doors
+        outline = None
+        if walls:
+            best = None
+            best_area = -1.0
+            for w in walls:
+                minx, miny, maxx, maxy = _bbox(w)
+                area = max(0.0, maxx - minx) * max(0.0, maxy - miny)
+                if area > best_area:
+                    best_area = area
+                    best = [[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy]]
+            outline = best
+        if outline is None:
+            pts = list(all_pts)
+            for s in fl["stores"]:
+                pts.extend(s["polygon"])
+            for v in fl["voids"]:
+                pts.extend(v)
+            if pts:
+                minx, miny, maxx, maxy = _bbox(pts)
+                pad = max(2.0, max(maxx - minx, maxy - miny) * 0.03)
+                outline = [[minx - pad, miny - pad], [maxx + pad, miny - pad], [maxx + pad, maxy + pad], [minx - pad, maxy + pad]]
+        if outline is None:
+            outline = [[0, 0], [120, 0], [120, 80], [0, 80]]
+        fl["outline"] = outline
+        out_floors.append(fl)
+
+    return normalize_model_v2({"floors": out_floors, "yAxis": "down"})
+
+
+# ------------------------------------------------------------------ schema v2
+def _to_xy_list(ring) -> list[list[float]]:
+    out = []
+    for p in ring or []:
+        if isinstance(p, (list, tuple)) and len(p) >= 2:
+            try:
+                out.append([float(p[0]), float(p[1])])
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+def _space_v2(raw: dict, floor_id) -> dict | None:
+    """Normalise a v1 store or v2 space into the canonical v2 space shape."""
+    poly = _to_xy_list(raw.get("polygon"))
+    if len(poly) < 3:
+        geom = raw.get("geometry") or {}
+        if str(geom.get("type")) == "Polygon":
+            rings = geom.get("coordinates") or []
+            poly = _to_xy_list(rings[0] if rings else None)
+    if len(poly) < 3:
+        return None
+    code = raw.get("code")
+    if code in (None, ""):
+        code = raw.get("unitCode") or ""
+    return {
+        **raw,
+        "kind": raw.get("kind") or "space",
+        "floor": raw.get("floor") or floor_id,
+        "code": str(code),
+        "category": raw.get("category") or "",
+        "spaceType": raw.get("spaceType") or "space",
+        "description": raw.get("description") or "",
+        "accessibility": raw.get("accessibility") or {"stepFree": True, "notes": ""},
+        "navigation": raw.get("navigation") or {"isTarget": True, "entrancePoints": []},
+        "polygon": poly,
+    }
+
+
+def _facility_v2(raw: dict, index: int) -> dict:
+    ftype = str(raw.get("type") or "facility").lower()
+    return {
+        **raw,
+        "id": raw.get("id") or f"{ftype.upper()}_{index}",
+        "type": ftype,
+        "label": raw.get("label") or ftype.capitalize(),
+        "accessible": raw.get("accessible"),
+    }
+
+
+def normalize_model_v2(model: dict, building: dict | None = None) -> dict:
+    """Upgrade a v1 navigation model (stores/voids/entrance/wc) to schema v2.
+
+    Canonical v2 fields per floor: spaces, facilities, entrances, exits,
+    connectors, obstacles. The v1 aliases (stores, voids, entrance, wc) are
+    regenerated from the canonical fields so both schemas stay consistent.
+    Idempotent: normalize_model_v2(normalize_model_v2(m)) == normalize_model_v2(m).
+    """
+    src = dict(model or {})
+    floors_out = []
+    for floor in src.get("floors") or []:
+        if not isinstance(floor, dict):
+            continue
+        fid = floor.get("id")
+
+        raw_spaces = floor.get("spaces") if isinstance(floor.get("spaces"), list) and floor.get("spaces") else floor.get("stores")
+        spaces = [s for s in (_space_v2(r, fid) for r in (raw_spaces or []) if isinstance(r, dict)) if s]
+
+        raw_facs = floor.get("facilities")
+        if isinstance(raw_facs, list) and raw_facs:
+            facilities = [_facility_v2(dict(f), i) for i, f in enumerate(raw_facs) if isinstance(f, dict)]
+        else:
+            facilities = [_facility_v2({"type": "restroom", "x": w.get("x"), "y": w.get("y")}, i)
+                          for i, w in enumerate(floor.get("wc") or []) if isinstance(w, dict) and "x" in w]
+
+        raw_ents = floor.get("entrances")
+        if isinstance(raw_ents, list) and raw_ents:
+            entrances = [dict(e) for e in raw_ents if isinstance(e, dict)]
+        else:
+            e = floor.get("entrance")
+            entrances = ([{"id": "ENTRANCE_MAIN", "x": e.get("x"), "y": e.get("y"), "isMain": True, "accessible": None}]
+                         if isinstance(e, dict) and "x" in e else [])
+
+        connectors = []
+        for c in floor.get("connectors") or []:
+            if not isinstance(c, dict):
+                continue
+            ctype = str(c.get("type") or "").lower()
+            connectors.append({**c, "accessible": c.get("accessible", ctype in ("lift", "elevator", "ramp"))})
+
+        raw_obs = floor.get("obstacles")
+        if isinstance(raw_obs, list) and raw_obs:
+            obstacles = [dict(o) for o in raw_obs if isinstance(o, dict)]
+        else:
+            obstacles = [{"kind": "void", "polygon": v} for v in (floor.get("voids") or []) if isinstance(v, list)]
+
+        main_ent = next((e for e in entrances if e.get("isMain")), entrances[0] if entrances else None)
+        floors_out.append({
+            **floor,
+            "id": fid,
+            "spaces": spaces,
+            "facilities": facilities,
+            "entrances": entrances,
+            "exits": floor.get("exits") or [],
+            "connectors": connectors,
+            "obstacles": obstacles,
+            "walls": floor.get("walls") or [],
+            "furniture": floor.get("furniture") or [],
+            "doors": floor.get("doors") or [],
+            # v1 aliases kept for mall.html / routing.js v1 consumers
+            "stores": [{"id": s.get("id"), "name": s.get("name") or "", "code": s.get("code") or "", "polygon": s["polygon"]} for s in spaces],
+            "voids": [o.get("polygon") for o in obstacles if o.get("kind") == "void" and isinstance(o.get("polygon"), list)],
+            "entrance": ({"x": main_ent.get("x"), "y": main_ent.get("y")} if main_ent else None),
+            "wc": [{"x": f.get("x"), "y": f.get("y")} for f in facilities
+                   if str(f.get("type")) in ("restroom", "wc", "toilet") and f.get("x") is not None],
+        })
+
+    out = {**src, "schemaVersion": SCHEMA_VERSION, "floors": floors_out}
+    building_in = src.get("building") if isinstance(src.get("building"), dict) else {}
+    building_new = {k: v for k, v in (building or {}).items() if v}
+    if building_in or building_new:
+        out["building"] = {**building_in, **building_new}
+    return out
