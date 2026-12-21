@@ -17,6 +17,11 @@ from fastapi.staticfiles import StaticFiles
 from pyproj import CRS
 
 from config import (
+    COLUMN_BLOCK_KEYWORDS,
+    DEFAULT_CATEGORY_COLORS,
+    DOUBLE_DOOR_KEYWORDS,
+    DOOR_BLOCK_KEYWORDS,
+    ELECTRICAL_BLOCK_KEYWORDS,
     FACILITY_KEYWORDS,
     FLOOR_ROLE_NAMES,
     FURNITURE_BLOCK_KEYWORDS,
@@ -27,8 +32,10 @@ from config import (
     MAX_UPLOAD_BYTES,
     MIN_STORE_AREA_BBOX_RATIO,
     MIN_STORE_POINTS,
+    SLIDING_DOOR_KEYWORDS,
     STORE_LAYER_KEYWORDS,
     WALL_LAYER_KEYWORDS,
+    WINDOW_BLOCK_KEYWORDS,
     floor_sort_key,
     norm_floor_id,
 )
@@ -216,14 +223,35 @@ def _slugify(s: str) -> str:
     return s or "id"
 
 
+_ROOM_CATEGORY_RULES = [
+    ("Bathroom", ["BATH", "WC", "TOILET", "RESTROOM", "WASHROOM", "SHOWER"]),
+    ("Bedroom", ["BED", "DORM"]),
+    ("Kitchen", ["KITCHEN", "COOK", "KITCH"]),
+    ("Dining", ["DINING", "COMEDOR"]),
+    ("Living", ["LIVING", "LOUNGE", "LOBBY", "WAITING", "SALON", "SALA"]),
+    ("Office", ["OFFICE", "ADMIN", "CONSULT", "EXAM", "STAFF", "OFICINA"]),
+    ("Meeting", ["MEETING", "CONFERENCE", "JUNTA"]),
+    ("Reception", ["RECEPTION", "RECEPCION"]),
+    ("Corridor", ["CORRIDOR", "HALL", "PASSAGE", "PASILLO"]),
+    ("Storage", ["STORAGE", "STORE ROOM", "DEPOSIT", "ALMACEN"]),
+    ("Laundry", ["LAUNDRY", "LAVANDERIA"]),
+    ("Garage", ["GARAGE", "PARKING", "GARAJE"]),
+    ("Balcony", ["BALCONY", "TERRACE", "TERRAZA", "BALCON"]),
+    ("Restricted", ["RESTRICTED", "PRIVATE", "AUTHORIZED"]),
+    ("Food", ["FOOD", "CAFE", "RESTAURANT"]),
+    ("Tech", ["TECH"]),
+    ("Beauty", ["BEAUTY"]),
+    ("Kids", ["KID"]),
+    ("Services", ["SERVICE"]),
+]
+
+
 def _guess_category(layer_name: str) -> str:
-    n = (layer_name or "").lower()
-    if any(k in n for k in ["food", "cafe", "rest", "dining"]): return "Food"
-    if "tech" in n: return "Tech"
-    if "beauty" in n: return "Beauty"
-    if "kid" in n: return "Kids"
-    if "service" in n: return "Services"
-    return "Other"
+    n = str(layer_name or "").upper()
+    for cat, words in _ROOM_CATEGORY_RULES:
+        if any(w in n for w in words):
+            return cat
+    return "Unassigned"
 
 
 def _guess_icon(category: str) -> str:
@@ -354,6 +382,73 @@ def _is_furniture(props: dict) -> bool:
     return bool(block) and any(k in block for k in FURNITURE_BLOCK_KEYWORDS)
 
 
+_FURNITURE_TOKENS = {
+    'BED': 'bed', 'CAMA': 'bed', 'SOFA': 'sofa', 'COUCH': 'sofa', 'SILLON': 'sofa',
+    'TABLE': 'table', 'MESA': 'table', 'CHAIR': 'chair', 'SILLA': 'chair',
+    'WARDROBE': 'wardrobe', 'ARMARIO': 'wardrobe', 'CLOSET': 'wardrobe',
+    'CABINET': 'cabinet', 'GABINETE': 'cabinet', 'FRIDGE': 'refrigerator',
+    'REFRIGERATOR': 'refrigerator', 'NEVERA': 'refrigerator', 'REFRIGERADOR': 'refrigerator',
+    'STOVE': 'stove', 'COCINA': 'stove', 'OVEN': 'stove', 'HORNO': 'stove',
+    'SINK': 'sink', 'LAVABO': 'sink', 'LAVADERO': 'sink', 'LAVAMANOS': 'sink',
+    'DESK': 'desk', 'ESCRITORIO': 'desk', 'TELEVISION': 'tv', 'TV': 'tv',
+    'TOILET': 'toilet', 'WC': 'toilet', 'INODORO': 'toilet',
+    'SHOWER': 'shower', 'DUCHA': 'shower',
+}
+_FACILITY_TOKENS = {
+    'STAIR': 'stairs', 'ESCALERA': 'stairs', 'LIFT': 'elevator', 'ELEVATOR': 'elevator',
+    'ASCENSOR': 'elevator', 'ESCALATOR': 'escalator', 'MECANICA': 'escalator',
+    'WC': 'restroom', 'TOILET': 'restroom', 'RESTROOM': 'restroom', 'BANO': 'restroom', 'BAÑO': 'restroom',
+    'SHOWER': 'shower', 'DUCHA': 'shower', 'LAVABO': 'basin', 'SINK': 'basin',
+    'LAVAMANOS': 'basin', 'FIRE': 'fire_extinguisher', 'EXTINGUISHER': 'fire_extinguisher',
+    'EXTINTOR': 'fire_extinguisher', 'EMERGENCY': 'emergency_exit', 'EXIT': 'emergency_exit',
+    'SALIDA': 'emergency_exit', 'RAMP': 'ramp', 'RAMPA': 'ramp', 'ENTRANCE': 'entrance',
+    'INFO': 'info',
+}
+_ELECTRICAL_TOKENS = {
+    'OUTLET': 'outlet', 'SOCKET': 'outlet', 'TOMACORRIENTE': 'outlet', 'ENCHUFE': 'outlet',
+    'SWITCH': 'switch', 'INTERRUPTOR': 'switch', 'APAGADOR': 'switch',
+    'PANEL': 'panel', 'TABLERO': 'panel', 'LUMINARIA': 'light', 'LIGHT': 'light',
+}
+
+
+def _token_subtype(text: str, mapping: dict) -> str:
+    t = str(text or "").upper()
+    best, best_len = "", 0
+    for token, subtype in mapping.items():
+        if token in t and len(token) > best_len:
+            best, best_len = subtype, len(token)
+    return best
+
+
+def _element_from_props(props: dict) -> tuple[str, str]:
+    """Classify a CAD entity from block name and layer evidence.
+
+    Returns (entityClass, elementType). Furniture and windows are never
+    facilities; doors are facilities with a door subtype.
+    """
+    block = str(props.get('source_block') or props.get('block_name') or '').upper()
+    layer = str(props.get('layer') or '').upper()
+    hay = f"{block} {layer}"
+    if _is_furniture(props):
+        return 'furniture', _token_subtype(hay, _FURNITURE_TOKENS) or 'furniture'
+    if block and any(k in block for k in DOOR_BLOCK_KEYWORDS):
+        if any(k in block for k in DOUBLE_DOOR_KEYWORDS):
+            return 'door', 'door:double'
+        if any(k in block for k in SLIDING_DOOR_KEYWORDS):
+            return 'door', 'door:sliding'
+        return 'door', 'door:single'
+    if any(k in hay for k in WINDOW_BLOCK_KEYWORDS):
+        return 'window', 'window'
+    if any(k in hay for k in COLUMN_BLOCK_KEYWORDS):
+        return 'column', 'column'
+    if any(k in hay for k in ELECTRICAL_BLOCK_KEYWORDS):
+        return 'electrical', _token_subtype(hay, _ELECTRICAL_TOKENS) or 'electrical'
+    fac = _token_subtype(block, _FACILITY_TOKENS)
+    if fac:
+        return 'facility', fac
+    return 'other', ''
+
+
 def _shape_metrics(poly_coords: list) -> dict:
     ring = poly_coords[0] if poly_coords else []
     if not ring:
@@ -476,13 +571,26 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
         entity_type = str(p.get('type') or '').upper()
         kind = 'ignore'
         entity_class = 'other'
-        furniture = _is_furniture(p)
-        facility_type = None if furniture else _facility_type_from_props(p)
+        element_class, element_type = _element_from_props(p)
+        furniture = element_class == 'furniture'
+        facility_type = None
+        if element_class == 'door':
+            facility_type = 'door'
+            p['doorType'] = element_type.split(':')[1] if ':' in element_type else 'single'
+        elif element_class == 'facility':
+            facility_type = element_type
+        elif not furniture:
+            facility_type = _facility_type_from_props(p)
         if facility_type and (g.get('type') == 'Point' or is_closed or p.get('source_block') or g.get('type') == 'LineString'):
             kind = 'facility'
             entity_class = 'facility'
+            p['elementType'] = p.get('elementType') or facility_type
         elif furniture:
             entity_class = 'furniture'
+            p['furnitureType'] = element_type
+        elif element_class in ('window', 'column', 'electrical'):
+            entity_class = element_class
+            p['elementType'] = element_type
         elif poly and is_closed:
             is_wall_layer = _is_excluded_wall_layer(layer)
             is_hatch = bool(p.get('hatch'))
@@ -543,13 +651,29 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
     return out, meta
 
 
+def _shapely_to_geojson(geom) -> dict | None:
+    """Convert a shapely Polygon/MultiPolygon to a GeoJSON geometry dict."""
+    if geom is None:
+        return None
+    gt = getattr(geom, "geom_type", "")
+    if gt == "Polygon":
+        rings = [[[float(x), float(y)] for x, y in geom.exterior.coords]]
+        rings += [[[float(x), float(y)] for x, y in ring.coords] for ring in geom.interiors]
+        return {"type": "Polygon", "coordinates": rings}
+    if gt == "MultiPolygon":
+        polys = [_shapely_to_geojson(p) for p in geom.geoms]
+        polys = [p for p in polys if p]
+        return {"type": "MultiPolygon", "coordinates": [p["coordinates"] for p in polys]} if polys else None
+    return None
+
+
 def _add_room_candidates(features: list[dict], floor: str, wall_layers: list[str] | None = None) -> list[dict]:
     """Reconstruct room polygons from wall linework (idempotent).
 
     Rooms the administrator has edited (``userEdited``) are preserved; only
     untouched auto-detected rooms are regenerated.
     """
-    from room_detect import detect_rooms
+    from room_detect import detect_rooms, reconstruct_footprint
 
     kept = [
         f for f in features
@@ -569,7 +693,22 @@ def _add_room_candidates(features: list[dict], floor: str, wall_layers: list[str
     if existing:
         rooms = [r for r in rooms
                  if not any(_point_in_poly(_geom_centroid(r.get("geometry") or {}), coords) for coords in existing)]
-    return kept + rooms
+    out = kept + rooms
+    # Continuous floor footprint derived from the reconstructed rooms (marked estimated).
+    out = [f for f in out if (f.get("properties") or {}).get("entityClass") != "footprint"]
+    fp = reconstruct_footprint([r["geometry"]["coordinates"][0] for r in rooms if r.get("geometry")])
+    geom = _shapely_to_geojson(fp)
+    if geom:
+        out.append({
+            "type": "Feature", "geometry": geom,
+            "properties": {
+                "_kind": "footprint", "kind": "footprint",
+                "_floor": floor, "floor": floor,
+                "entityClass": "footprint", "estimated": True,
+                "layer": "FOOTPRINT (reconstructed)",
+            },
+        })
+    return out
 
 
 def _point_in_poly(pt, poly_coords):
@@ -745,7 +884,9 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
                     sid = f"{base_id}-{n}"
                     n += 1
                 used_store_ids.add(sid)
-                cat = p.get('category') or 'Other'
+                cat = p.get('category') or ''
+                if not cat or cat == 'Unassigned':
+                    cat = _guess_category(f"{p.get('layer', '')} {p.get('name', '')}")
                 raw_features.append({
                     'type':'Feature',
                     'geometry': poly,
@@ -761,7 +902,8 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
                         'entityClass': p.get('entityClass') or 'room',
                         'confidence': p.get('confidence'),
                         'evidence': p.get('evidence') or [],
-                        'color':'#E6DEFA','entrance': p.get('entrance') or {'edge':'bottom','t':0.5},
+                        'restricted': bool(p.get('restricted')),
+                        'color': p.get('color') or '','entrance': p.get('entrance') or {'edge':'bottom','t':0.5},
                         'hours': p.get('hours') or '','sourceLayer': p.get('layer') or ''
                     }
                 })
@@ -778,7 +920,8 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
                         'label':p.get('label') or _facility_label(ftype),
                         'sourceLayer':p.get('layer') or '',
                         'connectorId': connector_id,
-                        'blockName': p.get('block_name') or p.get('source_block') or ''
+                        'blockName': p.get('block_name') or p.get('source_block') or '',
+                        'doorType': p.get('doorType') or ''
                     }
                 })
             elif kind == 'wall':
@@ -793,7 +936,39 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
                 if g.get('type') in ('Polygon', 'LineString'):
                     raw_features.append({
                         'type':'Feature','geometry': g,
-                        'properties': {'kind':'furniture','floor':fl,'sourceLayer': p.get('layer') or ''}
+                        'properties': {'kind':'furniture','floor':fl,'sourceLayer': p.get('layer') or '',
+                                       'furnitureType': p.get('furnitureType') or ''}
+                    })
+            elif p.get('entityClass') == 'window':
+                g = src.get('geometry') or {}
+                if g.get('type') in ('LineString', 'Polygon', 'Point'):
+                    raw_features.append({
+                        'type':'Feature','geometry': g,
+                        'properties': {'kind':'window','floor':fl,'sourceLayer': p.get('layer') or '',
+                                       'elementType': p.get('elementType') or 'window'}
+                    })
+            elif p.get('entityClass') == 'column':
+                g = src.get('geometry') or {}
+                if g.get('type') in ('Polygon', 'Point'):
+                    raw_features.append({
+                        'type':'Feature','geometry': g,
+                        'properties': {'kind':'column','floor':fl,'sourceLayer': p.get('layer') or ''}
+                    })
+            elif p.get('entityClass') == 'electrical':
+                g = src.get('geometry') or {}
+                if g.get('type') in ('Point', 'Polygon'):
+                    raw_features.append({
+                        'type':'Feature','geometry': g,
+                        'properties': {'kind':'electrical','floor':fl,'sourceLayer': p.get('layer') or '',
+                                       'elementType': p.get('elementType') or 'electrical'}
+                    })
+            elif p.get('entityClass') == 'footprint':
+                g = src.get('geometry') or {}
+                if g.get('type') in ('Polygon', 'MultiPolygon'):
+                    raw_features.append({
+                        'type':'Feature','geometry': g,
+                        'properties': {'kind':'footprint','floor':fl,'estimated':True,
+                                       'sourceLayer': p.get('layer') or ''}
                     })
             else:
                 # keep closed shapes so they can be promoted to stores in mall.html
@@ -1224,6 +1399,21 @@ def get_project_model(project_id: str, prefix: str | None = None):
     manifest = _load_manifest(project_id)
     if not model.get("building"):
         model["building"] = {k: manifest.get(k) for k in ("id", "name") if manifest.get(k)}
+    if manifest.get("categoryColors"):
+        model["categoryColors"] = {**DEFAULT_CATEGORY_COLORS, **manifest["categoryColors"]}
+    else:
+        model["categoryColors"] = dict(DEFAULT_CATEGORY_COLORS)
+    model["assetPlacements"] = manifest.get("assetPlacements") or []
+    floors = model.get("floors") or []
+    model["diagnostics"] = {
+        "floors": len(floors),
+        "walls": sum(len(f.get("walls") or []) for f in floors),
+        "rooms": sum(len(f.get("spaces") or f.get("stores") or []) for f in floors),
+        "doors": sum(len(f.get("doors") or []) for f in floors),
+        "windows": sum(len(f.get("windows") or []) for f in floors),
+        "furniture": sum(len(f.get("furniture") or []) for f in floors),
+        "footprintFloors": sum(1 for f in floors if f.get("footprint")),
+    }
     return model
 
 
@@ -1262,6 +1452,13 @@ def update_project(project_id: str, payload: dict = Body(...)):
         manifest["storeLayerNames"] = [str(x) for x in payload["storeLayerNames"]]
     if "wallLayerNames" in payload and isinstance(payload["wallLayerNames"], list):
         manifest["wallLayerNames"] = [str(x) for x in payload["wallLayerNames"]]
+    if "categoryColors" in payload and isinstance(payload["categoryColors"], dict):
+        manifest["categoryColors"] = {
+            str(k): str(v) for k, v in payload["categoryColors"].items()
+            if isinstance(k, str) and isinstance(v, str) and len(v) <= 32
+        }
+    if "assetPlacements" in payload and isinstance(payload["assetPlacements"], list):
+        manifest["assetPlacements"] = [p for p in payload["assetPlacements"] if isinstance(p, dict)][:2000]
 
     if "converted" in payload and isinstance(payload["converted"], dict):
         _write_json(pdir / "converted.geojson", payload["converted"])
