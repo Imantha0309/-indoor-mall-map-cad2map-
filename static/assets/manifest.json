@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "coordinateConvention": "Metres, Y-up, right-handed. Pivot is the floor-centre of the bounding box unless an asset overrides it. defaultRotation is in degrees around +Y. Scale is a multiplier applied after normalisation; the viewer computes the actual bounding box from the loaded GLB when bbox is null.",
+  "assets": [
+    {
+      "id": "sheen_chair",
+      "name": "Sheen Chair",
+      "category": "living",
+      "glb": "vendor/khronos/SheenChair.glb",
+      "bbox": null,
+      "defaultDimensions": { "width": 1.0, "height": 1.0, "depth": 1.0 },
+      "pivot": "floor-centre",
+      "defaultRotation": 0,
+      "scale": 1.0,
+      "materials": "embedded",
+      "animations": [],
+      "license": "CC0-1.0",
+      "attribution": "Sheen Chair - Khronos glTF Sample Assets",
+      "attributionRequired": false
+    },
+    {
+      "id": "glam_sofa",
+      "name": "Glam Velvet Sofa",
+      "category": "living",
+      "glb": "vendor/khronos/GlamVelvetSofa.glb",
+      "bbox": null,
+      "defaultDimensions": { "width": 1.0, "height": 1.0, "depth": 1.0 },
+      "pivot": "floor-centre",
+      "defaultRotation": 0,
+      "scale": 1.0,
+      "materials": "embedded",
+      "animations": [],
+      "license": "CC-BY-4.0",
+      "attribution": "GlamVelvetSofa - Khronos glTF Sample Assets (CC-BY-4.0)",
+      "attributionRequired": true
+    },
+    {
+      "id": "cesium_man",
+      "name": "Cesium Man (walking)",
+      "category": "people",
+      "glb": "vendor/khronos/CesiumMan.glb",
+      "bbox": null,
+      "defaultDimensions": { "width": 1.0, "height": 1.0, "depth": 1.0 },
+      "pivot": "floor-centre",
+      "defaultRotation": 0,
+      "scale": 1.0,
+      "materials": "embedded",
+      "animations": ["walk"],
+      "license": "CC-BY-4.0",
+      "attribution": "CesiumMan - Khronos glTF Sample Assets (CC-BY-4.0); Cesium trademark notice",
+      "attributionRequired": true
+    }
+  ]
+}

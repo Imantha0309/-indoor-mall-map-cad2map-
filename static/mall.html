@@ -54,7 +54,29 @@ button{cursor:pointer}
 .maphead{position:absolute;left:16px;top:14px;z-index:5;display:flex;gap:10px;align-items:baseline;pointer-events:none}
 .maphead b{font-size:17px;color:#2c2a36;letter-spacing:-.01em}
 .maphead small{color:var(--muted);font-size:12px}
+.viewmode{display:flex;border:1px solid #d9dbe5;border-radius:10px;overflow:hidden;flex:none;margin-left:auto}
+.viewmode button{border:0;border-radius:0;background:#fff;padding:8px 12px;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer}
+.viewmode button.active{background:var(--accent-soft);color:var(--accent)}
+#map3d{position:absolute;inset:0;background:#f2f1ee}
+#map3d[hidden]{display:none}
+.toolbar3d{position:absolute;right:16px;top:14px;z-index:6;display:flex;flex-direction:column;gap:8px;background:rgba(255,255,255,.96);border:1px solid #dddbe6;border-radius:12px;padding:10px 12px;font-size:12px;box-shadow:0 4px 14px rgba(16,24,40,.08)}
+.toolbar3d[hidden]{display:none}
+.toolbar3d .tb-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.toolbar3d button{padding:6px 10px;font-size:12px;border-radius:8px;border:1px solid #d9dbe5;background:#fff;cursor:pointer}
+.toolbar3d button:hover{background:#f3f4f6}
+.toolbar3d select{padding:4px 6px;font-size:12px;border-radius:8px;border:1px solid #d9dbe5}
+.toolbar3d input[type=range]{width:110px}
+.toolbar3d button.active{background:#eef2ff;border-color:#c7d2fe;color:#4f46e5}
+.toolbar3d details summary{cursor:pointer;font-weight:700;padding:2px 0}
+.toolbar3d .tb-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin:6px 0}
+.toolbar3d .tb-grid label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:#6b7280}
+.toolbar3d .tb-grid input{width:100%;padding:4px 6px;border:1px solid #d9dbe5;border-radius:6px;font-size:12px}
+.toolbar3d .tb-floor-toggles{display:flex;flex-direction:column;gap:2px;max-height:110px;overflow:auto;margin:4px 0}
+.toolbar3d .tb-floor-toggles label{display:flex;gap:6px;align-items:center;font-size:11px;color:#4a4757}
+.toolbar3d .muted{font-size:10px;color:#8a8794;margin-top:4px;line-height:1.3}
+.toolbar3d label{display:flex;align-items:center;gap:6px;color:#4a4757}
 .zoom{position:absolute;right:16px;top:14px;z-index:5;display:flex;flex-direction:column;gap:8px}
+.zoom[hidden]{display:none}
 .zoom button{width:38px;height:38px;border:1px solid #d9dbe5;border-radius:10px;background:#fff;color:#444;font-size:20px;line-height:1;box-shadow:0 1px 2px rgba(0,0,0,.05)}
 .zoom button:hover{background:#f8f8fb}
 #map{width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:radial-gradient(circle at top,#fffdf8,#f7f3ea)}
@@ -138,6 +160,10 @@ select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #d8dbe6;
 <div class="app">
   <header class="topbar">
     <div class="brand"><h1>Indoor Navigation</h1><p id="modelStatus">Find spaces, set your location, and get step-by-step directions.</p></div>
+    <div class="viewmode" id="viewmode" role="group" aria-label="View mode">
+      <button type="button" data-view="2d" class="active">2D Map</button>
+      <button type="button" data-view="3d">3D Map</button>
+    </div>
     <div class="search">
       <input id="q" type="search" placeholder="Search space, unit or facility..." autocomplete="off" aria-label="Search spaces">
       <div id="results" class="results" hidden></div>
@@ -152,6 +178,70 @@ select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #d8dbe6;
         <button id="zfit" aria-label="Fit to screen" title="Fit">&#9635;</button>
       </div>
       <svg id="map" role="img" aria-label="Floor plan"></svg>
+      <div id="map3d" hidden></div>
+      <div class="toolbar3d" id="toolbar3d" hidden>
+        <div class="tb-row">
+          <button type="button" id="c3dTop">Top</button>
+          <button type="button" id="c3dIso">Isometric</button>
+          <button type="button" id="c3dReset">Reset</button>
+          <button type="button" id="c3dFocus">Focus room</button>
+        </div>
+        <div class="tb-row">
+          <label>Floors
+            <select id="c3dFloorMode">
+              <option value="floor">Selected floor</option>
+              <option value="building">Full building</option>
+              <option value="exploded">Exploded</option>
+            </select>
+          </label>
+        </div>
+        <div class="tb-row">
+          <label>Wall height <input id="c3dWallHeight" type="range" min="1" max="10" step="0.5" value="3"></label>
+        </div>
+        <details>
+          <summary>Building settings</summary>
+          <div class="tb-grid">
+            <label>Wall thickness <input id="c3dThickness" type="number" step="any" placeholder="auto"></label>
+            <label>Door width <input id="c3dDoorWidth" type="number" step="any" placeholder="auto"></label>
+            <label>Door height <input id="c3dDoorHeight" type="number" step="any" placeholder="auto"></label>
+            <label>Window width <input id="c3dWindowWidth" type="number" step="any" placeholder="auto"></label>
+            <label>Window height <input id="c3dWindowHeight" type="number" step="any" placeholder="auto"></label>
+            <label>Window sill <input id="c3dSillHeight" type="number" step="any" placeholder="auto"></label>
+          </div>
+          <div class="tb-row">
+            <label><input id="c3dDoorOpen" type="checkbox" checked> Doors open</label>
+            <label><input id="c3dRoof" type="checkbox"> Roof</label>
+            <label><input id="c3dRoofTransparent" type="checkbox"> Transparent</label>
+            <button type="button" id="c3dCutaway">Dollhouse cutaway</button>
+          </div>
+          <div class="tb-row">
+            <label>Floor spacing <input id="c3dFloorSpacing" type="range" min="0.5" max="4" step="0.1" value="1"></label>
+          </div>
+          <div class="tb-row">
+            <button type="button" id="c3dSimPlay">Pause</button>
+            <label>Speed <input id="c3dSimSpeed" type="range" min="0.25" max="3" step="0.25" value="1"></label>
+            <button type="button" id="c3dSimReset">Reset</button>
+          </div>
+          <div class="tb-row">
+            <label>Lighting
+              <select id="c3dDayNight"><option value="day">Day</option><option value="night">Night</option></select>
+            </label>
+          </div>
+          <div class="tb-floor-toggles" id="c3dFloorToggles"></div>
+          <div class="muted" id="c3dProvenance"></div>
+        </details>
+        <details>
+          <summary>Furnish (3D assets)</summary>
+          <div class="tb-row">
+            <select id="c3dAssetSelect" style="max-width:160px"></select>
+            <button type="button" id="c3dAssetPlace">Place</button>
+            <button type="button" id="c3dAssetSuggest">Suggest</button>
+            <button type="button" id="c3dAssetRemove">Remove</button>
+          </div>
+          <div class="muted" id="c3dAssetStatus">No assets loaded.</div>
+        </details>
+        <div class="tb-row" id="c3dPaletteRow"><span>Room colours</span></div>
+      </div>
       <div class="hint" id="hint">Scroll to zoom &middot; drag to pan &middot; click a space</div>
       <details class="layerbox" id="layerbox">
         <summary>Layers</summary>
@@ -160,6 +250,7 @@ select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid #d8dbe6;
         <label><input type="checkbox" data-layer-toggle="labels" checked> Room labels</label>
         <label><input type="checkbox" data-layer-toggle="facilities" checked> Facilities</label>
         <label><input type="checkbox" data-layer-toggle="furniture"> Furniture</label>
+        <label><input type="checkbox" data-layer-toggle="people" checked> People (illustrative)</label>
         <label><input type="checkbox" data-layer-toggle="route" checked> Navigation path</label>
         <label><input type="checkbox" data-layer-toggle="restricted" checked> Restricted areas</label>
       </details>
@@ -371,7 +462,10 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
   const floorOf = id => FL.find(f => String(f.id) === String(id)) || FL.find(f => String(f.id) === String(resolveFloorId(id))) || FL[0];
   const state = { floor: firstFloorId(), selected: null, start: { floor: firstFloorId(), entrance: true }, picking: false, avoidStairs: false, routeMode: 'any', preferredConnectorId: null,
                   blocked: new Set(), route: null, step: 0, view: null, query: '', connSel: null };
-  const show = { walls: true, rooms: true, labels: true, facilities: true, furniture: false, route: true, restricted: true };
+  const show = { walls: true, rooms: true, labels: true, facilities: true, furniture: false, people: true, route: true, restricted: true };
+  let viewer3d = null;
+  let viewMode = '2d';
+  const map3dEl = $('map3d'), toolbar3d = $('toolbar3d');
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     if (saved.blocked) state.blocked = new Set(saved.blocked);
@@ -420,13 +514,26 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
       (f.voids || []).map(v => `<polygon points="${pts(v, b)}" fill="#cfe8d6"/>`).join('') +
       (f.stores || []).map(s => `<polygon points="${pts(s.polygon, b)}" fill="#eceae3" stroke="#b9b4a6" stroke-width="${b.scale}"/>`).join('') + '</svg>';
   }
+  function legendHtml() {
+    const palette = model.categoryColors || {};
+    const rows = Object.entries(palette).filter(([k]) => k !== 'unassigned').slice(0, 12)
+      .map(([k, c]) => `<div class="leg"><span class="sw" style="background:${esc(c)}"></span>${esc(k)}</div>`).join('');
+    return `<div class="legend">${rows}
+      <div class="leg"><span class="sw" style="background:#22b8cf"></span>Window</div>
+      <div class="leg"><span class="sw" style="background:#8a7355"></span>Door</div>
+      <div class="leg"><span class="sw" style="background:#4a4a52"></span>Column</div>
+      <div class="leg"><span class="sw" style="background:#f59e0b"></span>Electrical</div>
+      <div class="leg"><span class="sw" style="background:#e5484d"></span>Restricted</div>
+      <div class="leg"><span class="sw" style="background:#2563eb"></span>Route</div>
+    </div>`;
+  }
   function renderFloors() {
     const touched = new Set(state.route && state.route.ok ? state.route.legs.map(l => String(l.floor)) : []);
     $('floors').innerHTML = '<h2>Floors</h2>' + [...FL].reverse().map(f =>
       `<button class="floor" data-f="${esc(String(f.id))}" aria-current="${String(f.id) === String(state.floor)}">
          <span class="thumb">${thumbSVG(f)}</span>
          <span><b>${esc(f.label)}</b><span class="sub">${esc(f.subtitle || '')}</span></span>
-         <span class="dot"></span>${touched.has(String(f.id)) ? '<span class="badge">route</span>' : ''}</button>`).join('');
+         <span class="dot"></span>${touched.has(String(f.id)) ? '<span class="badge">route</span>' : ''}</button>`).join('') + legendHtml();
     $('floors').querySelectorAll('.floor').forEach(b => b.onclick = () => setFloor(resolveFloorId(b.dataset.f)));
   }
 
@@ -483,13 +590,20 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
     const placedLabels = [];
     const svgW = svg.getBoundingClientRect().width || 800;
     const pxPerUnit = svgW / ((state.view && state.view.w) || b.w);
+    const palette = model.categoryColors || {};
+    const categoryColor = (s) => {
+      const explicit = s.color && /^#[0-9a-f]{6}$/i.test(s.color) && s.color.toLowerCase() !== '#e6defa' ? s.color : '';
+      if (explicit) return explicit;
+      const key = String(s.category || '').trim().toLowerCase();
+      return palette[key] || palette.unassigned || '#e8e4da';
+    };
     (f.stores || []).forEach(s => {
       const [x0, y0, x1, y1] = bbox(s.polygon), w = x1 - x0, cx = (x0 + x1) / 2, cy = toSvgY((y0 + y1) / 2, b);
       const sel = state.selected && String(state.selected.floor) === String(f.id) && String(state.selected.id) === String(s.id);
       const dim = q && !(s.name.toLowerCase().includes(q) || (s.code || '').toLowerCase().includes(q));
       if (!show.rooms && !sel) return;
       h += `<g class="store${dim ? ' dim' : ''}" data-id="${esc(String(s.id))}">
-        <polygon points="${pts(s.polygon, b)}" fill="${sel ? '#cfe0ff' : '#f1efe9'}" stroke="${sel ? '#2f6fed' : '#cfcbc0'}" stroke-width="${(sel ? 0.5 : 0.22) * sc}"/></g>`;
+        <polygon points="${pts(s.polygon, b)}" fill="${sel ? '#cfe0ff' : categoryColor(s)}" fill-opacity="${sel ? 1 : 0.85}" stroke="${s.restricted ? '#b45454' : (sel ? '#2f6fed' : '#b9b4a6')}" stroke-width="${(sel ? 0.5 : 0.22) * sc}"/></g>`;
       const roomPx = w * pxPerUnit;
       if (show.labels && show.rooms && !dim && roomPx > 34 && s.name) {
         const fs = Math.min(1.45 * sc, Math.max(0.5 * sc, (w - 0.8 * sc) / (Math.max(1, s.name.length) * 0.62)));
@@ -503,6 +617,57 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
         }
       }
     });
+    if (show.furniture) {
+      const furnD = (f.furniture || []).filter(r => Array.isArray(r) && r.length >= 2)
+        .map(r => 'M' + r.map(p => p[0] + ' ' + toSvgY(p[1], b)).join('L')).join('');
+      if (furnD) h += `<path d="${furnD}" fill="none" stroke="#b7b2a6" stroke-width="${0.18 * sc}"/>`;
+    }
+    if (show.walls) {
+      (f.windows || []).forEach(w => {
+        if (!Array.isArray(w) || w.length < 2) return;
+        if (w.length === 2 && w[0][0] === w[1][0] && w[0][1] === w[1][1]) {
+          h += `<circle cx="${w[0][0]}" cy="${toSvgY(w[0][1], b)}" r="${0.7 * sc}" fill="#22b8cf" stroke="#0e7490" stroke-width="${0.12 * sc}"/>`;
+        } else {
+          h += `<polyline points="${w.map(p => p[0] + ',' + toSvgY(p[1], b)).join(' ')}" fill="none" stroke="#22b8cf" stroke-width="${0.55 * sc}" stroke-linecap="round"/>`;
+        }
+      });
+      (f.columns || []).forEach(c => {
+        if (!Array.isArray(c) || !c.length) return;
+        if (c.length === 1) {
+          h += `<rect x="${c[0][0] - 0.6 * sc}" y="${toSvgY(c[0][1], b) - 0.6 * sc}" width="${1.2 * sc}" height="${1.2 * sc}" fill="#4a4a52"/>`;
+        } else {
+          h += `<polygon points="${c.map(p => p[0] + ',' + toSvgY(p[1], b)).join(' ')}" fill="#4a4a52" fill-opacity=".7" stroke="#2f2f36" stroke-width="${0.15 * sc}"/>`;
+        }
+      });
+      (f.doors || []).forEach(d => {
+        if (!Array.isArray(d) || d.length < 2) return;
+        const [dx0, dy0] = d;
+        let dir = [1, 0], best = Infinity;
+        for (const wall of (f.walls || [])) {
+          for (let i = 1; i < wall.length; i++) {
+            const a = wall[i - 1], bb = wall[i];
+            const vx = bb[0] - a[0], vy = bb[1] - a[1], len2 = vx * vx + vy * vy;
+            if (len2 < 1e-12) continue;
+            const t = Math.max(0, Math.min(1, ((dx0 - a[0]) * vx + (dy0 - a[1]) * vy) / len2));
+            const px = a[0] + vx * t, py = a[1] + vy * t;
+            const dd = (px - dx0) ** 2 + (py - dy0) ** 2;
+            if (dd < best) { best = dd; const len = Math.sqrt(len2); dir = [vx / len, vy / len]; }
+          }
+        }
+        const r = 3.0 * sc, hx = dx0, hy = toSvgY(dy0, b);
+        const p0 = [hx + dir[0] * r, hy - dir[1] * r];
+        const nrm = [-dir[1], dir[0]];
+        const p1 = [hx + nrm[0] * r, hy - nrm[1] * r];
+        h += `<path d="M${p1[0]} ${p1[1]} A${r} ${r} 0 0 1 ${p0[0]} ${p0[1]}" fill="none" stroke="#8a7355" stroke-width="${0.18 * sc}" stroke-dasharray="${0.5 * sc} ${0.4 * sc}"/>
+          <line x1="${hx}" y1="${hy}" x2="${p1[0]}" y2="${p1[1]}" stroke="#8a7355" stroke-width="${0.35 * sc}" stroke-linecap="round"/>`;
+      });
+    }
+    if (show.facilities) {
+      (f.electrical || []).forEach(el => {
+        if (!el || !Number.isFinite(+el.x)) return;
+        h += `<circle cx="${el.x}" cy="${toSvgY(el.y, b)}" r="${0.45 * sc}" fill="#f59e0b" stroke="#fff" stroke-width="${0.1 * sc}"/>`;
+      });
+    }
     if (show.facilities) {
     (f.wc || []).forEach(c => { h += icon('wc', c.x, c.y, 3.6 * sc, b); });
     if (f.entrance) h += icon('entrance', f.entrance.x, f.entrance.y, 3.6 * sc, b);
@@ -728,13 +893,251 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
   });
   document.addEventListener('click', e => { if (!e.target.closest('.search')) box.hidden = true; });
 
-  function renderAll() { renderFloors(); renderMap(); renderDetails(); }
+  function renderAll() { renderFloors(); renderMap(); renderDetails(); syncViewer3d(); }
+
+  /* ---------- 2D / 3D view modes ---------- */
+  function ensureViewer3d() {
+    if (viewer3d) return viewer3d;
+    if (!window.Viewer3D || !map3dEl) return null;
+    viewer3d = window.Viewer3D({
+      container: map3dEl,
+      model,
+      onSelectSpace: (floorId, spaceId) => selectStore(floorId, spaceId),
+      routeFor: (from, to) => router.route({ from, to }),
+      placements,
+      onPlacementMoved: (pl) => { selectedPlacement = pl; },
+    });
+    viewer3d.setLayers(show);
+    return viewer3d;
+  }
+  function syncViewer3d() {
+    if (!viewer3d) return;
+    viewer3d.setFloor(resolveFloorId(state.floor));
+    viewer3d.setSelected(state.selected);
+    viewer3d.setRoute(state.route);
+    viewer3d.setLayers(show);
+  }
+  function setViewMode(mode) {
+    if (mode === viewMode) return;
+    if (mode === '3d') {
+      const v = ensureViewer3d();
+      if (!v) { toast('3D viewer is still loading…'); return; }
+      viewMode = '3d';
+      map3dEl.hidden = false;
+      svg.style.display = 'none';
+      const zoomCtl = document.querySelector('.zoom'); if (zoomCtl) zoomCtl.hidden = true;
+      toolbar3d.hidden = false;
+      v.resize();
+      syncViewer3d();
+      renderPaletteEditor();
+      renderFloorToggles();
+      renderProvenance();
+      ensureAssets().then(() => { if (viewer3d && assetLibrary) { viewer3d.setAssetLibrary(assetLibrary); viewer3d.setPlacements(placements); } });
+      $('hint').textContent = 'Drag to orbit · right-drag to pan · scroll to zoom';
+    } else {
+      viewMode = '2d';
+      map3dEl.hidden = true;
+      svg.style.display = '';
+      const zoomCtl = document.querySelector('.zoom'); if (zoomCtl) zoomCtl.hidden = false;
+      toolbar3d.hidden = true;
+      $('hint').textContent = 'Scroll to zoom · drag to pan · click a space';
+    }
+    document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.getAttribute('data-view') === mode));
+  }
+  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setViewMode(b.getAttribute('data-view'))));
+  window.addEventListener('viewer3d-ready', () => { if (viewMode === '3d') { ensureViewer3d(); syncViewer3d(); renderPaletteEditor(); renderFloorToggles(); renderProvenance(); } });
+  const on3d = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
+  on3d('c3dTop', () => viewer3d && viewer3d.topView());
+  on3d('c3dIso', () => viewer3d && viewer3d.isoView());
+  on3d('c3dReset', () => viewer3d && viewer3d.resetView());
+  on3d('c3dFocus', () => { if (viewer3d && state.selected) viewer3d.focusSpace(state.selected.floor, state.selected.id); });
+
+  /* ---------- room colour palette editor ---------- */
+  const PALETTE_KEYS = ['bedroom', 'living', 'bathroom', 'kitchen', 'dining', 'office', 'corridor', 'facility', 'clinical', 'ward', 'retail', 'storage', 'laundry', 'garage', 'balcony', 'meeting', 'reception', 'restricted', 'unassigned'];
+  let paletteTimer = null;
+  function savePalette(colors) {
+    if (!projectId) return;
+    clearTimeout(paletteTimer);
+    paletteTimer = setTimeout(() => {
+      fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ categoryColors: colors }),
+      }).catch(() => {});
+    }, 600);
+  }
+  function renderPaletteEditor() {
+    const row = $('c3dPaletteRow');
+    if (!row || !viewer3d) return;
+    const palette = viewer3d.getPalette();
+    row.querySelectorAll('label').forEach(l => l.remove());
+    PALETTE_KEYS.forEach(key => {
+      const label = document.createElement('label');
+      label.title = key;
+      const input = document.createElement('input');
+      input.type = 'color';
+      input.value = palette[key] || '#e8e4da';
+      input.addEventListener('change', () => {
+        const next = viewer3d.getCategoryColors();
+        next[key] = input.value;
+        viewer3d.setPalette(next);
+        savePalette(next);
+      });
+      label.appendChild(input);
+      row.appendChild(label);
+    });
+  }
+  const floorModeEl = $('c3dFloorMode');
+  if (floorModeEl) floorModeEl.addEventListener('change', () => viewer3d && viewer3d.setFloorMode(floorModeEl.value));
+  const wallHeightEl = $('c3dWallHeight');
+  if (wallHeightEl) wallHeightEl.addEventListener('input', () => {
+    if (!viewer3d) return;
+    viewer3d.setWallHeight((+wallHeightEl.value / 3) * viewer3d.span * 0.02);
+    syncViewer3d();
+  });
+
+  /* ---------- architectural configuration ---------- */
+  const DIMENSION_INPUTS = { c3dThickness: 'wallThickness', c3dDoorWidth: 'doorWidth', c3dDoorHeight: 'doorHeight', c3dWindowWidth: 'windowWidth', c3dWindowHeight: 'windowHeight', c3dSillHeight: 'sillHeight' };
+  function applyDimensions() {
+    if (!viewer3d) return;
+    const dims = {};
+    for (const [id, key] of Object.entries(DIMENSION_INPUTS)) { const el = $(id); if (el) dims[key] = el.value; }
+    viewer3d.setDimensions(dims);
+    renderProvenance();
+  }
+  Object.keys(DIMENSION_INPUTS).forEach(id => { const el = $(id); if (el) el.addEventListener('change', applyDimensions); });
+  const doorOpenEl = $('c3dDoorOpen');
+  if (doorOpenEl) doorOpenEl.addEventListener('change', () => viewer3d && viewer3d.setDoorOpen(doorOpenEl.checked));
+  const roofEl = $('c3dRoof'), roofTransEl = $('c3dRoofTransparent');
+  const applyRoof = () => viewer3d && viewer3d.setRoof(roofEl && roofEl.checked, roofTransEl && roofTransEl.checked);
+  if (roofEl) roofEl.addEventListener('change', applyRoof);
+  if (roofTransEl) roofTransEl.addEventListener('change', applyRoof);
+  const cutawayEl = $('c3dCutaway');
+  if (cutawayEl) cutawayEl.addEventListener('click', () => { const on = cutawayEl.classList.toggle('active'); viewer3d && viewer3d.setCutaway(on); });
+  const spacingEl = $('c3dFloorSpacing');
+  if (spacingEl) spacingEl.addEventListener('input', () => viewer3d && viewer3d.setFloorSpacing(+spacingEl.value));
+  const simPlayEl = $('c3dSimPlay');
+  if (simPlayEl) simPlayEl.addEventListener('click', () => {
+    if (!viewer3d) return;
+    const running = simPlayEl.textContent.trim() === 'Pause';
+    viewer3d.setSimulationRunning(!running);
+    simPlayEl.textContent = running ? 'Resume' : 'Pause';
+  });
+  const simSpeedEl = $('c3dSimSpeed');
+  if (simSpeedEl) simSpeedEl.addEventListener('input', () => viewer3d && viewer3d.setSimulationSpeed(+simSpeedEl.value));
+  const simResetEl = $('c3dSimReset');
+  if (simResetEl) simResetEl.addEventListener('click', () => viewer3d && viewer3d.resetSimulation());
+  const dayNightEl = $('c3dDayNight');
+  if (dayNightEl) dayNightEl.addEventListener('change', () => viewer3d && viewer3d.setDayNight(dayNightEl.value));
+
+  /* ---------- 3D asset library & placements ---------- */
+  let assetLibrary = null;
+  let placements = Array.isArray(model.assetPlacements) ? model.assetPlacements.slice() : [];
+  let selectedPlacement = null;
+  let placementTimer = null;
+
+  async function ensureAssets() {
+    if (assetLibrary) return assetLibrary;
+    if (!window.AssetLibrary) return null;
+    try {
+      const manifest = await window.AssetLibrary.loadAssetManifest('./assets/');
+      assetLibrary = window.AssetLibrary.createAssetLibrary(manifest);
+      if (viewer3d) viewer3d.setAssetLibrary(assetLibrary);
+      const selEl = $('c3dAssetSelect');
+      if (selEl) selEl.innerHTML = assetLibrary.list().map(a => `<option value="${esc(a.id)}">${esc(a.category)} · ${esc(a.name)}</option>`).join('');
+      const st = $('c3dAssetStatus');
+      if (st) st.textContent = `${manifest.assets.length} asset(s) loaded. Press Suggest for this floor or place one manually, then drag it in 3D to reposition.`;
+    } catch (e) {
+      const st = $('c3dAssetStatus');
+      if (st) st.textContent = 'Asset library unavailable: ' + (e.message || e);
+    }
+    return assetLibrary;
+  }
+
+  function savePlacements() {
+    if (!projectId) return;
+    clearTimeout(placementTimer);
+    placementTimer = setTimeout(() => {
+      fetch(`/api/projects/${encodeURIComponent(projectId)}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assetPlacements: placements }),
+      }).catch(() => {});
+    }, 500);
+  }
+  function pushPlacements() {
+    if (viewer3d) viewer3d.setPlacements(placements);
+    savePlacements();
+  }
+
+  const placeBtn = $('c3dAssetPlace');
+  if (placeBtn) placeBtn.addEventListener('click', async () => {
+    await ensureAssets();
+    if (!assetLibrary || !viewer3d) return;
+    const selEl = $('c3dAssetSelect');
+    const assetId = selEl && selEl.value;
+    if (!assetId) return;
+    const floor = floorOf(state.floor);
+    let c = [0, 0];
+    if (state.selected) {
+      const s = (floor.spaces || floor.stores || []).find(x => String(x.id) === String(state.selected.id));
+      if (s && s.polygon) c = polyCentroid(s.polygon);
+    } else if (floor && floor.outline && floor.outline.length) {
+      c = polyCentroid(floor.outline);
+    }
+    const pl = { id: 'pl_' + Date.now().toString(36), assetId, floor: floor.id, spaceId: state.selected ? state.selected.id : null, x: c[0], y: c[1], rotation: 0, scale: 1, source: 'manual' };
+    placements.push(pl);
+    selectedPlacement = pl;
+    pushPlacements();
+  });
+
+  const suggestBtn = $('c3dAssetSuggest');
+  if (suggestBtn) suggestBtn.addEventListener('click', async () => {
+    await ensureAssets();
+    if (!assetLibrary || !viewer3d || !window.PlacementEngine) return;
+    const floor = floorOf(state.floor);
+    const available = new Set(assetLibrary.list().map(a => a.id));
+    const suggestions = window.PlacementEngine.suggestPlacements(floor, { available });
+    placements = placements.filter(p => !(String(p.floor) === String(floor.id) && p.source === 'auto'));
+    suggestions.forEach((s, i) => placements.push({ ...s, id: 'pl_auto_' + i + '_' + Date.now().toString(36) }));
+    selectedPlacement = placements.length ? placements[placements.length - 1] : null;
+    pushPlacements();
+    const st = $('c3dAssetStatus');
+    if (st) st.textContent = `${suggestions.length} suggested asset(s) for ${floor.label}. Review and drag to reposition.`;
+  });
+
+  const removeBtn = $('c3dAssetRemove');
+  if (removeBtn) removeBtn.addEventListener('click', () => {
+    if (!selectedPlacement) return;
+    placements = placements.filter(p => p !== selectedPlacement);
+    selectedPlacement = null;
+    pushPlacements();
+  });
+
+  function renderFloorToggles() {
+    const box = $('c3dFloorToggles');
+    if (!box || !viewer3d) return;
+    box.innerHTML = FL.map(f => `<label><input type="checkbox" data-floor-toggle="${esc(String(f.id))}" checked> ${esc(f.label)}</label>`).join('');
+    box.querySelectorAll('[data-floor-toggle]').forEach(cb => cb.addEventListener('change', () => {
+      if (viewer3d) viewer3d.setFloorVisible(cb.getAttribute('data-floor-toggle'), cb.checked);
+    }));
+  }
+
+  function renderProvenance() {
+    const el = $('c3dProvenance');
+    if (!el) return;
+    const configured = Object.keys(DIMENSION_INPUTS).filter(id => $(id) && $(id).value !== '').length;
+    const dg = model.diagnostics || {};
+    const diag = dg.walls != null
+      ? ` · Walls ${dg.walls} · Rooms ${dg.rooms} · Doors ${dg.doors} · Windows ${dg.windows} · Floors ${dg.floors}${dg.footprintFloors ? ' · footprint ✓' : ' · no footprint'}`
+      : '';
+    el.textContent = `Walls, rooms, doors, windows: from CAD (where present) · Wall height: configured · Dimensions: ${configured ? configured + ' configured' : 'inferred from drawing scale'}${diag}`;
+  }
   document.querySelectorAll('[data-layer-toggle]').forEach(cb => {
     const key = cb.getAttribute('data-layer-toggle');
     if (key in show) cb.checked = show[key];
     cb.addEventListener('change', () => {
       show[key] = cb.checked;
       renderMap();
+      if (viewer3d) viewer3d.setLayers(show);
     });
   });
   // keep topnav CAD link pointed at current project
@@ -753,6 +1156,19 @@ const SAMPLE_MODEL = {"floors": [{"id": 1, "label": "Level 1", "outline": [[0.0,
   }
   window.__mall = { state, router, selectStore, doRoute, setFloor };
 })();
+</script>
+<script type="module">
+  try {
+    const mod = await import('./viewer3d.js');
+    window.Viewer3D = mod.createViewer3D;
+    const assets = await import('./viewer3d/assets.js');
+    window.AssetLibrary = assets;
+    const placement = await import('./viewer3d/placement.js');
+    window.PlacementEngine = placement;
+    window.dispatchEvent(new Event('viewer3d-ready'));
+  } catch (e) {
+    console.warn('3D viewer unavailable:', e);
+  }
 </script>
 </body>
 </html>
