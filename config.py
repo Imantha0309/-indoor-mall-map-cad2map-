@@ -19,6 +19,37 @@ FURNITURE_BLOCK_KEYWORDS = [
     "PLANT", "TREE", "LAMP", "FRIDGE", "STOVE", "WASHER", "RUG", "CARPET",
 ]
 DOOR_BLOCK_KEYWORDS = ["DOOR", "PUERTA", "PORTE", "PORTA"]
+DOUBLE_DOOR_KEYWORDS = ["DOUBLE", "DOBLE", "2PUERTAS", "DUPLEX"]
+SLIDING_DOOR_KEYWORDS = ["SLIDING", "CORREDERA", "CORREDIZA", "SLIDE"]
+WINDOW_BLOCK_KEYWORDS = ["WINDOW", "VENTANA", "GLASS", "VIDRIO", "CRISTAL", "ACRISTALADO"]
+COLUMN_BLOCK_KEYWORDS = ["COLUMN", "PILAR", "PILLAR"]
+ELECTRICAL_BLOCK_KEYWORDS = [
+    "OUTLET", "SOCKET", "TOMACORRIENTE", "ENCHUFE", "SWITCH", "INTERRUPTOR",
+    "APAGADOR", "PANEL", "TABLERO", "LUMINARIA", "LIGHT", "LUM",
+]
+
+# Category colours shared by the 2D and 3D viewers (served in the model as categoryColors).
+DEFAULT_CATEGORY_COLORS = {
+    "bedroom": "#cdb8e8",
+    "living": "#b8d4ea",
+    "bathroom": "#a8dcd9",
+    "kitchen": "#f2e3a8",
+    "dining": "#e8d4b8",
+    "office": "#e8d9b8",
+    "corridor": "#dcdcdc",
+    "facility": "#b8dcb8",
+    "clinical": "#c8dce8",
+    "ward": "#d8c8e8",
+    "retail": "#e8c8b8",
+    "storage": "#d8d2c8",
+    "laundry": "#c8e0e8",
+    "garage": "#cfcfcf",
+    "balcony": "#d8e8d0",
+    "meeting": "#c8d4e8",
+    "reception": "#e8dcc8",
+    "restricted": "#e0b4b4",
+    "unassigned": "#e8e4da",
+}
 WALL_LAYER_KEYWORDS = ["WALL", "A-WALL", "PARTITION", "WALLS"]
 FACILITY_KEYWORDS = {
     "restroom": ["WC", "TOILET", "RESTROOM", "WASHROOM", "BATHROOM"],

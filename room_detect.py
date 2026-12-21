@@ -145,6 +145,40 @@ def _pip(x: float, y: float, ring: list[list[float]]) -> bool:
     return inside
 
 
+def reconstruct_footprint(room_rings):
+    """Merge reconstructed rooms into a continuous floor footprint.
+
+    Only gaps between adjacent rooms are bridged (buffer open/close); distant
+    areas are never connected and no new rooms are created. Returns a shapely
+    geometry or None when there is nothing to merge.
+    """
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    polys = []
+    for ring in room_rings or []:
+        try:
+            p = Polygon(ring)
+            if not p.is_valid:
+                p = p.buffer(0)
+            if not p.is_empty:
+                polys.append(p)
+        except Exception:
+            continue
+    if len(polys) < 2:
+        return None
+    u = unary_union(polys)
+    minx, miny, maxx, maxy = u.bounds
+    span = max(maxx - minx, maxy - miny, 1e-9)
+    gap = span * 0.01
+    bridged = u.buffer(gap, join_style=2).buffer(-gap, join_style=2)
+    comps = [p for p in getattr(bridged, "geoms", [bridged])
+             if p.area >= max(span * span * 0.001, u.area * 0.02)]
+    if not comps:
+        return None
+    return unary_union(comps)
+
+
 def detect_rooms(
     features: list[dict],
     wall_layers: list[str] | None = None,
@@ -200,7 +234,7 @@ def detect_rooms(
         if fallback and not label and area < bbox_area * 1e-3:
             continue  # unlabeled small faces in fallback mode are usually furniture artifacts
 
-        ring = [[round(x, 4), round(y, 4)] for x, y in raw_ring]
+        ring = [[float(x), float(y)] for x, y in raw_ring]
         if len(ring) < MIN_POINTS:
             continue
 
