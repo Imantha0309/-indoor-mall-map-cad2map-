@@ -6,3 +6,4 @@ pyproj
 pyogrio
 pymupdf
 ifcopenshell
+shapely

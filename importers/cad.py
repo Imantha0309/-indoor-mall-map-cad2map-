@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -18,23 +19,24 @@ from ezdxf import colors as ezcolors
 from ezdxf import path as ezpath
 from pyproj import CRS, Transformer
 
+from config import FLOOR_ROLE_NAMES, norm_floor_id
+
 FLATTEN_DISTANCE = 0.05  # max deviation (drawing units) when flattening curves
 MAX_BLOCK_DEPTH = 8
 
-FLOOR_ROLE_NAMES = {"STORES","CORRIDOR","WALLS","ATRIUM","FACILITIES","TEXT_STORES","TEXT_UNITS","LABEL"}
+_CAD_FLOOR_PREFIX_RE = re.compile(r'^((?:[A-Za-z]*\d+)|G|GF|LG|UG|B\d+)_', flags=re.IGNORECASE)
+
 
 def _parse_floor_role(layer_name: str):
     name = str(layer_name or "")
-    # match prefixes like L1_, L2_, G_, GF_, B1_
-    import re as _re
-    m = _re.match(r'^((?:[A-Za-z]*\d+)|G|GF|LG|UG|B\d+)_', name, flags=_re.IGNORECASE)
+    # CAD layers use underscore separator (e.g. L1_STORES, G_WALLS, B1_FACILITIES)
+    m = _CAD_FLOOR_PREFIX_RE.match(name)
     if not m:
         return None, None
-    floor = m.group(1).upper()
+    floor = norm_floor_id(m.group(1)) or m.group(1).upper()
     rest = name[m.end():]
     role = rest.upper() if rest else None
     if role and role not in FLOOR_ROLE_NAMES:
-        # keep role as-is for unknown but prefixed layers
         pass
     return floor, role
 
@@ -52,8 +54,13 @@ def _parse_facility_block_name(block_name: str):
         'ESC': 'escalator', 'ESCALATOR': 'escalator',
         'WC': 'restroom', 'TOILET': 'restroom', 'RESTROOM': 'restroom',
         'ENTRANCE': 'entrance', 'INFO': 'info',
+        'DOOR': 'door', 'PUERTA': 'door', 'PUERT': 'door', 'PORTE': 'door', 'PORTA': 'door',
     }
-    return type_map.get(ftype, ftype.lower()), fid
+    token = parts[0].upper()
+    matched = next((k for k in sorted(type_map, key=len, reverse=True) if token.startswith(k)), None)
+    if matched:
+        return type_map[matched], fid
+    return token.lower(), fid
 
 
 class ConversionError(Exception):
@@ -146,7 +153,7 @@ def _is_facility_insert(entity, parent_layer: str = "") -> bool:
     except Exception:
         bname = ""
     ftype, _fid = _parse_facility_block_name(bname)
-    return ftype in {"stairs","elevator","escalator","restroom","entrance","info"} and bool(bname)
+    return ftype in {"stairs","elevator","escalator","restroom","entrance","info","door"} and bool(bname)
 
 def _iter_entities(layout, depth: int = 0, source_block: str | None = None):
     """Yield (entity, source_block_name) from modelspace, exploding INSERT blocks.
@@ -171,7 +178,7 @@ def _iter_entities(layout, depth: int = 0, source_block: str | None = None):
                         if _is_facility_insert(ve, parent_layer):
                             yield ve, (ve.dxf.get("name", None) or block_name or source_block)
                         else:
-                            yield from _iter_nested(ve, depth + 1, block_name or source_block)
+                            yield from _iter_nested(ve, depth + 1, block_name or source_block, parent_layer)
                     else:
                         yield ve, (block_name or source_block)
             except Exception:
@@ -180,14 +187,18 @@ def _iter_entities(layout, depth: int = 0, source_block: str | None = None):
             yield e, source_block
 
 
-def _iter_nested(insert, depth, source_block: str | None):
+def _iter_nested(insert, depth, source_block: str | None, parent_layer: str = ""):
     if depth >= MAX_BLOCK_DEPTH:
         return
     try:
         block_name = insert.dxf.get("name", source_block)
+        layer = str(insert.dxf.get("layer", "") or parent_layer or "")
         for ve in insert.virtual_entities():
             if ve.dxftype() == "INSERT":
-                yield from _iter_nested(ve, depth + 1, block_name or source_block)
+                if _is_facility_insert(ve, layer):
+                    yield ve, (ve.dxf.get("name", None) or block_name or source_block)
+                else:
+                    yield from _iter_nested(ve, depth + 1, block_name or source_block, layer)
             else:
                 yield ve, (block_name or source_block)
     except Exception:
@@ -302,7 +313,8 @@ def _apply_transform(x: float, y: float, unit_scale: float, offset_x: float, off
 # ------------------------------------------------------------------- main entry
 def convert(path: Path, epsg: int | None = None, unit_scale: float = 1.0,
             offset_x: float = 0.0, offset_y: float = 0.0,
-            coordinate_mode: str = "epsg", rotation_deg: float = 0.0) -> dict:
+            coordinate_mode: str = "epsg", rotation_deg: float = 0.0,
+            save_dxf_to: Path | None = None) -> dict:
     """Convert a DXF/DWG file to a GeoJSON FeatureCollection.
 
     coordinate_mode:
@@ -333,6 +345,10 @@ def convert(path: Path, epsg: int | None = None, unit_scale: float = 1.0,
         dxf_path = path
         if path.suffix.lower() == ".dwg":
             dxf_path = dwg_to_dxf(path, tmp_dir)
+            if save_dxf_to is not None:
+                save_dxf_to = Path(save_dxf_to)
+                save_dxf_to.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(dxf_path, save_dxf_to)
         elif path.suffix.lower() != ".dxf":
             raise ConversionError("Unsupported file type; upload .dxf or .dwg")
 

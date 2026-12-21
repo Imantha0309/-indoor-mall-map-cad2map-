@@ -4,47 +4,42 @@ from __future__ import annotations
 import json
 import re
 import secrets
+import shutil
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pyproj import CRS
 
+from config import (
+    FACILITY_KEYWORDS,
+    FLOOR_ROLE_NAMES,
+    FURNITURE_BLOCK_KEYWORDS,
+    FURNITURE_LAYER_KEYWORDS,
+    MAX_AUTO_STORE_CANDIDATES,
+    MAX_STORE_AREA_BBOX_RATIO,
+    MAX_STORE_ASPECT_RATIO,
+    MAX_UPLOAD_BYTES,
+    MIN_STORE_AREA_BBOX_RATIO,
+    MIN_STORE_POINTS,
+    STORE_LAYER_KEYWORDS,
+    WALL_LAYER_KEYWORDS,
+    floor_sort_key,
+    norm_floor_id,
+)
 from importers import ConversionError, convert, is_supported, supported_extensions
 
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
 BASE = Path(__file__).parent
 PROJECTS_DIR = BASE / "projects"
 PROJECTS_DIR.mkdir(exist_ok=True)
 
 app = FastAPI(title="CAD to Map")
 
-
-# -------------------- detection config --------------------
-# Configurable keyword lists (edit these, not the detection logic).
-STORE_LAYER_KEYWORDS = ["STORE", "SHOP", "UNIT", "TENANT", "LEASE"]
-WALL_LAYER_KEYWORDS = ["WALL", "A-WALL", "PARTITION", "WALLS"]
-FACILITY_KEYWORDS = {
-    "restroom": ["WC", "TOILET", "RESTROOM", "WASHROOM", "BATHROOM"],
-    "stairs": ["STAIR", "STAIRS", "STEP"],
-    "elevator": ["LIFT", "ELEVATOR", "ELEV"],
-    "escalator": ["ESCALATOR", "ESC"],
-    "entrance": ["ENTRANCE", "ENTRY"],
-}
-# Multi-floor single-DXF import (Part 1)
-FLOOR_PREFIX_RE = r'^(?:([A-Za-z]*\d+)|G|GF|LG|UG)_'
-FLOOR_ROLE_NAMES = {"STORES","CORRIDOR","WALLS","ATRIUM","FACILITIES","TEXT_STORES","TEXT_UNITS","LABEL"}
-FLOOR_PREFIX_ALIASES = {"G": "G", "GF": "G", "LG": "LG", "UG": "UG"}
-MIN_STORE_AREA_RATIO = 0.002  # fallback: closed shapes above this ratio of max area (legacy)
-MIN_STORE_AREA_BBOX_RATIO = 0.001   # min store area as ratio of drawing bbox area (0.1%)
-MAX_STORE_AREA_BBOX_RATIO = 0.40    # max store area as ratio of drawing bbox area
-MIN_STORE_POINTS = 4                # minimum polygon points
-MAX_STORE_ASPECT_RATIO = 8.0        # ignore very thin shapes
-MAX_AUTO_STORE_CANDIDATES = 80      # if exceeded with no layer match, require manual layer selection
 
 # -------------------- helpers --------------------
 def _now_iso() -> str:
@@ -99,6 +94,99 @@ def _save_manifest(pid: str, manifest: dict) -> None:
     _write_json(_manifest_path(pid), manifest)
 
 
+def _floor_file_path(pdir: Path, rel_file: str) -> Path | None:
+    if not rel_file or not isinstance(rel_file, str):
+        return None
+    floors_dir = (pdir / "floors").resolve()
+    target = (pdir / rel_file).resolve()
+    if floors_dir not in target.parents:
+        return None
+    return target
+
+
+def _write_staged_floors(pdir: Path, staged_floors: list[dict], existing: list[dict] | None = None) -> list[dict]:
+    """Persist each staged floor's features in floors/<slug>.geojson; return lightweight metadata."""
+    floors_dir = pdir / "floors"
+    existing_by_floor = {
+        str(e.get("floor") or "").lower(): e
+        for e in (existing or [])
+        if isinstance(e, dict)
+    }
+    meta_list: list[dict] = []
+    used_slugs: set[str] = set()
+    kept_files: set[Path] = set()
+
+    for idx, entry in enumerate(staged_floors or []):
+        if not isinstance(entry, dict):
+            continue
+        fl_name = str(entry.get("floor") or f"Floor {idx + 1}").strip() or f"Floor {idx + 1}"
+        if isinstance(entry.get("features"), list):
+            feats = entry["features"]
+            base_slug = _slugify(fl_name)
+            slug = base_slug
+            n = 2
+            while slug in used_slugs:
+                slug = f"{base_slug}-{n}"
+                n += 1
+            used_slugs.add(slug)
+            rel_file = f"floors/{slug}.geojson"
+            target = pdir / rel_file
+            floors_dir.mkdir(parents=True, exist_ok=True)
+            _write_json(target, {"type": "FeatureCollection", "floor": fl_name, "features": feats})
+            kept_files.add(target.resolve())
+            meta_list.append({
+                "floor": fl_name,
+                "file": rel_file,
+                "sourceFile": str(entry.get("sourceFile") or ""),
+                "featureCount": len(feats),
+                "storeCount": sum(1 for f in feats if (f.get("properties") or {}).get("_kind") == "store"),
+                "facilityCount": sum(1 for f in feats if (f.get("properties") or {}).get("_kind") == "facility"),
+            })
+        else:
+            # Metadata-only stub: keep existing file on disk if valid
+            rel_file = entry.get("file") or (existing_by_floor.get(fl_name.lower()) or {}).get("file")
+            target = _floor_file_path(pdir, rel_file) if rel_file else None
+            if target and target.exists():
+                kept_files.add(target.resolve())
+                meta_list.append({
+                    "floor": fl_name,
+                    "file": rel_file,
+                    "sourceFile": str(entry.get("sourceFile") or ""),
+                    "featureCount": int(entry.get("featureCount") or 0),
+                    "storeCount": int(entry.get("storeCount") or 0),
+                    "facilityCount": int(entry.get("facilityCount") or 0),
+                })
+
+    # Clean up orphaned floor files
+    if floors_dir.exists():
+        for child in floors_dir.glob("*.geojson"):
+            if child.resolve() not in kept_files:
+                try:
+                    child.unlink()
+                except Exception:
+                    pass
+    return meta_list
+
+
+def _load_staged_floors(pdir: Path, manifest_staged: list[dict] | None) -> list[dict]:
+    """Load staged floors with features from separate floor files or legacy inline entries."""
+    out: list[dict] = []
+    for entry in (manifest_staged or []):
+        if not isinstance(entry, dict):
+            continue
+        fl_name = str(entry.get("floor") or "L1")
+        if isinstance(entry.get("features"), list):
+            out.append({"floor": fl_name, "features": entry["features"]})
+            continue
+        rel_file = entry.get("file")
+        target = _floor_file_path(pdir, rel_file) if rel_file else None
+        if target and target.exists():
+            data = _read_json(target, {})
+            feats = data.get("features") if isinstance(data, dict) else (data if isinstance(data, list) else [])
+            out.append({"floor": fl_name, "features": feats or []})
+    return out
+
+
 def _list_projects() -> list[dict]:
     items = []
     if not PROJECTS_DIR.exists():
@@ -135,7 +223,7 @@ def _guess_category(layer_name: str) -> str:
     if "beauty" in n: return "Beauty"
     if "kid" in n: return "Kids"
     if "service" in n: return "Services"
-    return "Fashion"
+    return "Other"
 
 
 def _guess_icon(category: str) -> str:
@@ -155,7 +243,7 @@ def _guess_facility_type(props: dict) -> str:
 
 
 def _facility_label(t: str) -> str:
-    return {"restroom":"Restroom","stairs":"Stairs","elevator":"Elevator","escalator":"Escalator","info":"Info","entrance":"Entrance"}.get(t, "Facility")
+    return {"restroom":"Restroom","stairs":"Stairs","elevator":"Elevator","escalator":"Escalator","info":"Info","entrance":"Entrance","door":"Door"}.get(t, "Facility")
 
 
 def _poly_area(coords: list) -> float:
@@ -222,6 +310,50 @@ def _normalize_features_to_mall(features: list[dict]) -> list[dict]:
     return out
 
 
+_FACILITY_BLOCK_TOKENS = {
+    "WC": "restroom", "TOILET": "restroom", "RESTROOM": "restroom", "WASHROOM": "restroom", "BATHROOM": "restroom",
+    "STAIR": "stairs", "STAIRS": "stairs", "STEP": "stairs",
+    "LIFT": "elevator", "ELEVATOR": "elevator", "ELEV": "elevator",
+    "ESC": "escalator", "ESCALATOR": "escalator",
+    "ENTRANCE": "entrance", "ENTRY": "entrance", "INFO": "info",
+    "DOOR": "door", "PUERTA": "door", "PORTE": "door", "PORTA": "door",
+}
+
+
+def _facility_type_from_props(props: dict) -> str | None:
+    """Structured facility detection: block-name prefix or FACILITIES layer role.
+
+    Only INSERT entities are classified by block name - exploded block parts
+    inherit the block name but are linework, not facilities. Free text such as
+    "Faucet - Bathroom front" must not become a restroom, so keyword substrings
+    only apply to layer/text when there is no block name.
+    """
+    role = str(props.get('role') or '').upper()
+    if role == 'FACILITIES':
+        return _guess_facility_type(props)
+    block = str(props.get('source_block') or props.get('block_name') or '').upper().strip()
+    if block:
+        if str(props.get('type') or '').upper() != 'INSERT':
+            return None
+        m = re.match(r'^([A-Z]+)\d*(?:[_\s\-]|$)', block)
+        token = m.group(1) if m else ''
+        return _FACILITY_BLOCK_TOKENS.get(token)
+    haystack = f"{role} {props.get('layer') or ''} {props.get('text') or ''}".upper()
+    for ftype, keywords in FACILITY_KEYWORDS.items():
+        if any(k.upper() in haystack for k in keywords):
+            return ftype
+    return None
+
+
+def _is_furniture(props: dict) -> bool:
+    """Furniture / architectural symbols are never rooms or facilities."""
+    layer = str(props.get('layer') or '').upper()
+    block = str(props.get('source_block') or props.get('block_name') or '').upper()
+    if any(k in layer for k in FURNITURE_LAYER_KEYWORDS):
+        return True
+    return bool(block) and any(k in block for k in FURNITURE_BLOCK_KEYWORDS)
+
+
 def _shape_metrics(poly_coords: list) -> dict:
     ring = poly_coords[0] if poly_coords else []
     if not ring:
@@ -265,6 +397,7 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
 
     # determine store layers: explicit choice wins, else keyword match
     store_layers = set()
+    explicit_store_layers = bool(store_layer_names)
     matched_by_name = False
     if store_layer_names:
         store_layers = {str(n) for n in store_layer_names}
@@ -290,6 +423,9 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
             if any(k in upper for k in WALL_LAYER_KEYWORDS):
                 wall_layers.add(layer)
 
+    def _is_excluded_wall_layer(layer_name: str) -> bool:
+        return (layer_name in wall_layers) and (not explicit_store_layers or layer_name not in store_layers)
+
     drawing_bbox_area = _drawing_bbox_area(features)
     min_area = drawing_bbox_area * MIN_STORE_AREA_BBOX_RATIO if drawing_bbox_area > 0 else 0.0
     max_area = drawing_bbox_area * MAX_STORE_AREA_BBOX_RATIO if drawing_bbox_area > 0 else float('inf')
@@ -299,6 +435,9 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
     for f in features:
         p = f.get('properties') or {}
         g = f.get('geometry') or {}
+        layer = str(p.get('layer', ''))
+        if _is_excluded_wall_layer(layer):
+            continue
         poly = _to_polygon_geometry(g)
         is_closed = bool(p.get('closed')) or g.get('type') == 'Polygon'
         if not (poly and is_closed):
@@ -334,31 +473,38 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
         metrics = _shape_metrics(poly.get('coordinates') or []) if poly else {"area": 0.0, "points": 0, "aspect": 999.0}
         area = metrics['area']
         layer = str(p.get('layer',''))
-        text_block = f"{p.get('source_block','')} {layer} {p.get('text','')}".upper()
         entity_type = str(p.get('type') or '').upper()
         kind = 'ignore'
-        facility_type = None
-        for ftype, keywords in FACILITY_KEYWORDS.items():
-            if any(k.upper() in text_block for k in keywords):
-                if g.get('type') == 'Point' or is_closed or p.get('source_block') or g.get('type') == 'LineString':
-                    facility_type = ftype
-                    kind = 'facility'
-                    break
-        if kind != 'facility' and poly and is_closed:
+        entity_class = 'other'
+        furniture = _is_furniture(p)
+        facility_type = None if furniture else _facility_type_from_props(p)
+        if facility_type and (g.get('type') == 'Point' or is_closed or p.get('source_block') or g.get('type') == 'LineString'):
+            kind = 'facility'
+            entity_class = 'facility'
+        elif furniture:
+            entity_class = 'furniture'
+        elif poly and is_closed:
+            is_wall_layer = _is_excluded_wall_layer(layer)
             is_hatch = bool(p.get('hatch'))
             is_round = entity_type in ('CIRCLE', 'ELLIPSE')
             too_few_points = metrics['points'] < MIN_STORE_POINTS
             too_small = bool(min_area and area < min_area)
             too_large = bool(max_area != float('inf') and area > max_area)
             too_thin = metrics['aspect'] > MAX_STORE_ASPECT_RATIO
-            candidate_ok = not (is_hatch or is_round or too_few_points or too_small or too_large or too_thin or area <= 0)
+            candidate_ok = not (is_wall_layer or is_hatch or is_round or too_few_points or too_small or too_large or too_thin or area <= 0)
             if store_layers:
                 if layer in store_layers and candidate_ok:
                     kind = 'store'
-            else:
-                # No explicit store layer names: only auto-tag when not ambiguous
-                if (not ambiguous) and candidate_ok:
-                    kind = 'store'
+                    entity_class = 'room'
+                elif layer in wall_layers:
+                    entity_class = 'wall'
+            elif layer in wall_layers:
+                entity_class = 'wall'
+            elif candidate_ok:
+                # No layer-name evidence: never auto-classify a room; expose it for review.
+                p['spaceCandidate'] = True
+                p['needsReview'] = True
+                p['confidence'] = 0.5
         if kind == 'store':
             p['category'] = p.get('category') or _guess_category(layer)
             p['iconType'] = p.get('iconType') or _guess_icon(p['category'])
@@ -375,14 +521,19 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
             if layer in wall_layers and not p.get('hatch') and g.get('type') in ('LineString', 'MultiLineString'):
                 p['kind'] = 'wall'
                 kind = 'wall'
+                entity_class = 'wall'
             else:
                 # don't force kind on non-detected features
                 p.pop('kind', None)
+        if p.get('text') and g.get('type') == 'Point':
+            entity_class = 'text'
+        p['entityClass'] = entity_class
         p['_kind'] = kind
         out.append({**f, 'properties': p})
 
     meta = {
         "storeLayersMatched": sorted(store_layers),
+        "wallLayersMatched": sorted(wall_layers),
         "matchedByName": matched_by_name,
         "ambiguous": ambiguous,
         "candidateCount": valid_candidate_count,
@@ -390,6 +541,35 @@ def _auto_tag_features(features: list[dict], floor: str, store_layer_names: list
         "detectionMessage": ("Drawing may not be a floor plan. Select store layer(s) manually." if ambiguous else None),
     }
     return out, meta
+
+
+def _add_room_candidates(features: list[dict], floor: str, wall_layers: list[str] | None = None) -> list[dict]:
+    """Reconstruct room polygons from wall linework (idempotent).
+
+    Rooms the administrator has edited (``userEdited``) are preserved; only
+    untouched auto-detected rooms are regenerated.
+    """
+    from room_detect import detect_rooms
+
+    kept = [
+        f for f in features
+        if not ((f.get("properties") or {}).get("autoDetected") == "wall-loop"
+                and not (f.get("properties") or {}).get("userEdited"))
+    ]
+    rooms = detect_rooms(kept, wall_layers=wall_layers, floor=floor)
+    # Geometric containment: a wall-loop room that duplicates an already
+    # identified space is dropped in favour of the existing space.
+    existing = []
+    for f in kept:
+        if (f.get("properties") or {}).get("_kind") != "store":
+            continue
+        poly = _to_polygon_geometry(f.get("geometry") or {})
+        if poly:
+            existing.append(poly.get("coordinates") or [])
+    if existing:
+        rooms = [r for r in rooms
+                 if not any(_point_in_poly(_geom_centroid(r.get("geometry") or {}), coords) for coords in existing)]
+    return kept + rooms
 
 
 def _point_in_poly(pt, poly_coords):
@@ -466,8 +646,9 @@ def _apply_text_to_stores(features: list[dict]) -> list[dict]:
         sp = s.setdefault('properties', {})
         s_floor = str(sp.get('_floor') or sp.get('floor') or '')
         bbox = _poly_bbox(coords)
-        centroid = _geom_centroid(poly)
-        cpt = centroid.get('coordinates') if isinstance(centroid, dict) else None
+        cpt = _geom_centroid(poly)
+        if not isinstance(cpt, (list, tuple)) or len(cpt) < 2:
+            cpt = None
 
         def pick(role_name):
             best = None
@@ -542,12 +723,13 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
     idx = next((i for i,e in enumerate(floor_entries) if str(e['floor']).lower()==str(floor).lower()), None)
     if idx is None: floor_entries.append(current)
     else: floor_entries[idx] = current
-    floor_entries.sort(key=lambda e: str(e.get('floor','')))
+    floor_entries.sort(key=lambda e: floor_sort_key(norm_floor_id(str(e.get('floor','')))))
 
     raw_features = []
-    store_seq = 1
+    used_store_ids: set[str] = set()
     for entry in floor_entries:
         fl = str(entry.get('floor') or floor)
+        store_seq = 1
         for src in (entry.get('features') or []):
             p = dict((src.get('properties') or {}))
             kind = p.get('_kind') or 'ignore'
@@ -555,16 +737,32 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
                 poly = _to_polygon_geometry(src.get('geometry') or {})
                 if not poly: continue
                 unit = str(p.get('unitCode') or '').strip() or f"{fl}-{store_seq:02d}"
-                name = str(p.get('name') or '').strip() or f"Store {store_seq}"
+                name = str(p.get('name') or '').strip() or f"Space {store_seq}"
+                base_id = _slugify(unit)
+                sid = base_id
+                n = 2
+                while sid in used_store_ids:
+                    sid = f"{base_id}-{n}"
+                    n += 1
+                used_store_ids.add(sid)
                 cat = p.get('category') or 'Other'
                 raw_features.append({
                     'type':'Feature',
                     'geometry': poly,
                     'properties': {
-                        'kind':'store','id':_slugify(unit),'name':name,'unitCode':unit,
+                        'kind':'store','id':sid,'name':name,'unitCode':unit,
                         'category':cat,'floor':fl,'iconType':p.get('iconType') or _guess_icon(cat),
+                        'spaceType': p.get('spaceType') or 'space',
+                        'description': p.get('description') or '',
+                        'accessibility': p.get('accessibility') or {'stepFree': True, 'notes': ''},
+                        'navigation': p.get('navigation') or {'isTarget': True, 'entrancePoints': []},
+                        'needsReview': bool(p.get('needsReview')),
+                        'autoDetected': p.get('autoDetected') or '',
+                        'entityClass': p.get('entityClass') or 'room',
+                        'confidence': p.get('confidence'),
+                        'evidence': p.get('evidence') or [],
                         'color':'#E6DEFA','entrance': p.get('entrance') or {'edge':'bottom','t':0.5},
-                        'hours': p.get('hours') or '10:00 AM - 10:00 PM','sourceLayer': p.get('layer') or ''
+                        'hours': p.get('hours') or '','sourceLayer': p.get('layer') or ''
                     }
                 })
                 store_seq += 1
@@ -589,6 +787,13 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
                     raw_features.append({
                         'type':'Feature','geometry': g,
                         'properties': {'kind':'wall','floor':fl,'sourceLayer': p.get('layer') or ''}
+                    })
+            elif p.get('entityClass') == 'furniture':
+                g = src.get('geometry') or {}
+                if g.get('type') in ('Polygon', 'LineString'):
+                    raw_features.append({
+                        'type':'Feature','geometry': g,
+                        'properties': {'kind':'furniture','floor':fl,'sourceLayer': p.get('layer') or ''}
                     })
             else:
                 # keep closed shapes so they can be promoted to stores in mall.html
@@ -683,12 +888,30 @@ def _build_directory_from_converted(converted: dict, floor: str, staged: list[di
         if you_pt:
             raw_features.append({'type':'Feature','geometry':{'type':'Point','coordinates':you_pt},'properties':{'kind':'poi','type':'you-are-here','floor':fl,'label':'You are here'}})
 
-    normalized = _normalize_features_to_mall(raw_features) if raw_features else raw_features
+    # Keep CAD coordinates as-is: uniform rescaling into a fixed viewer box
+    # distorts real dimensions and breaks navigation (see routing grid).
+    normalized = raw_features
     return {
         'type':'FeatureCollection',
-        'properties': {'title':'Mall Directory','defaultFloor':default_floor,'source':'cad2map'},
+        'properties': {'title':'Indoor Map','defaultFloor':default_floor,'source':'cad2map'},
         'features': normalized
     }
+
+
+def _map_document(directory: dict, manifest: dict | None = None) -> dict:
+    """Build the canonical v2 map document from a v1-compatible directory."""
+    from model_builder import build_model_from_directory, normalize_model_v2
+    building = None
+    if manifest:
+        building = {k: manifest.get(k) for k in ("id", "name") if manifest.get(k)} or None
+    return normalize_model_v2(build_model_from_directory(directory), building=building)
+
+
+def _write_map_json(pdir: Path, directory: dict, manifest: dict | None = None) -> dict:
+    """Persist map.json (schema v2) beside the v1-compatible directory.geojson."""
+    model = _map_document(directory, manifest)
+    _write_json(pdir / "map.json", model)
+    return model
 
 
 # -------------------- existing convert endpoint (backward compatible) --------------------
@@ -719,10 +942,10 @@ async def api_convert(
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File too large (50 MB max)")
 
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / f"upload{suffix}"
-        path.write_bytes(data)
-        try:
+    def _run_convert() -> dict:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / f"upload{suffix}"
+            path.write_bytes(data)
             result = convert(
                 path,
                 epsg=epsg,
@@ -742,8 +965,11 @@ async def api_convert(
             if detect_meta.get('detectionMessage'):
                 result['cad']['detectionMessage'] = detect_meta.get('detectionMessage')
             return result
-        except ConversionError as exc:
-            raise HTTPException(422, str(exc))
+
+    try:
+        return await run_in_threadpool(_run_convert)
+    except ConversionError as exc:
+        raise HTTPException(422, str(exc))
 
 
 @app.get("/api/crs/{epsg}")
@@ -786,120 +1012,130 @@ async def create_project(
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File too large (50 MB max)")
 
-    pid = _project_id()
-    pdir = _project_dir(pid)
-    (pdir / "source").mkdir(parents=True, exist_ok=True)
+    def _create_project_sync() -> dict:
+        pid = _project_id()
+        pdir = _project_dir(pid)
+        (pdir / "source").mkdir(parents=True, exist_ok=True)
 
-    safe_source = _safe_name(file.filename or f"upload{suffix}", f"upload{suffix}")
-    source_path = pdir / "source" / safe_source
-    source_path.write_bytes(data)
+        safe_source = _safe_name(file.filename or f"upload{suffix}", f"upload{suffix}")
+        source_path = pdir / "source" / safe_source
+        source_path.write_bytes(data)
 
-    try:
-        converted = convert(
-            source_path,
-            epsg=epsg,
-            unit_scale=unit_scale,
-            offset_x=offset_x,
-            offset_y=offset_y,
-            coordinate_mode=mode,
-            rotation_deg=rotation_deg,
-        )
-    except ConversionError as exc:
-        # clean up
         try:
-            for child in sorted(pdir.rglob('*'), reverse=True):
-                if child.is_file(): child.unlink()
-            for child in sorted(pdir.rglob('*'), reverse=True):
-                if child.is_dir(): child.rmdir()
-            if pdir.exists(): pdir.rmdir()
-        except Exception:
-            pass
-        raise HTTPException(422, str(exc))
+            convert_kwargs = dict(
+                epsg=epsg,
+                unit_scale=unit_scale,
+                offset_x=offset_x,
+                offset_y=offset_y,
+                coordinate_mode=mode,
+                rotation_deg=rotation_deg,
+            )
+            if suffix == ".dwg":
+                convert_kwargs["save_dxf_to"] = source_path.with_suffix(".dxf")
+            converted = convert(source_path, **convert_kwargs)
+        except ConversionError as exc:
+            # clean up
+            try:
+                for child in sorted(pdir.rglob('*'), reverse=True):
+                    if child.is_file(): child.unlink()
+                for child in sorted(pdir.rglob('*'), reverse=True):
+                    if child.is_dir(): child.rmdir()
+                if pdir.exists(): pdir.rmdir()
+            except Exception:
+                pass
+            raise HTTPException(422, str(exc))
 
-    floor_name = (floor or "L1").strip() or "L1"
-    detect_meta = {}
-    # Multi-floor import (e.g. IFC storeys / PDF pages): stage all floors.
-    imported_floors = converted.get("floors") if isinstance(converted.get("floors"), list) else None
+        floor_name = (floor or "L1").strip() or "L1"
+        detect_meta = {}
+        # Multi-floor import (e.g. IFC storeys / PDF pages): stage all floors.
+        imported_floors = converted.get("floors") if isinstance(converted.get("floors"), list) else None
 
-    # Single DXF with floor-prefixed layers (Part 1): split by feature.properties.floor
-    if not imported_floors:
-        by_floor = {}
-        for f in (converted.get("features") or []):
-            fl = ((f.get("properties") or {}).get("floor") or (f.get("properties") or {}).get("_floor"))
-            if fl:
-                by_floor.setdefault(str(fl), []).append(f)
-        if len(by_floor) > 1:
-            imported_floors = []
-            for fname in sorted(by_floor.keys(), key=lambda x: (len(x), x)):
-                imported_floors.append({"name": fname, "features": by_floor[fname]})
+        # Single DXF with floor-prefixed layers (Part 1): split by feature.properties.floor
+        if not imported_floors:
+            by_floor = {}
+            for f in (converted.get("features") or []):
+                fl = ((f.get("properties") or {}).get("floor") or (f.get("properties") or {}).get("_floor"))
+                if fl:
+                    by_floor.setdefault(str(fl), []).append(f)
+            if len(by_floor) > 1:
+                imported_floors = []
+                for fname in sorted(by_floor.keys(), key=lambda x: (len(x), x)):
+                    imported_floors.append({"name": fname, "features": by_floor[fname]})
 
-    staged_floors = []
-    if imported_floors and len(imported_floors) > 1:
-        metas = []
-        for i, fl in enumerate(imported_floors):
-            fname = str(fl.get("name") or f"Floor {i+1}").strip() or f"Floor {i+1}"
-            feats = (fl.get("converted") or {}).get("features") if isinstance(fl.get("converted"), dict) else fl.get("features")
-            feats, meta = _auto_tag_features(list(feats or []), fname)
-            feats = _apply_text_to_stores(feats)
-            metas.append(meta)
-            staged_floors.append({"floor": fname, "features": feats})
-        # use first floor as current converted for backward compat
-        floor_name = staged_floors[0]["floor"]
-        converted = imported_floors[0].get("converted") if isinstance(imported_floors[0].get("converted"), dict) else converted
-        converted = dict(converted)
-        converted["features"] = staged_floors[0]["features"]
-        detect_meta = metas[0] if metas else {}
-        detect_meta["needsLayerSelection"] = any(m.get("needsLayerSelection") for m in metas)
-        if detect_meta["needsLayerSelection"]:
-            detect_meta["detectionMessage"] = "Drawing may not be a floor plan. Select store layer(s) manually."
-    else:
-        converted['features'], detect_meta = _auto_tag_features(converted.get('features') or [], floor_name)
-        converted['features'] = _apply_text_to_stores(converted.get('features') or [])
-    _write_json(pdir / "converted.geojson", converted)
+        staged_floors = []
+        if imported_floors and len(imported_floors) > 1:
+            metas = []
+            for i, fl in enumerate(imported_floors):
+                fname = str(fl.get("name") or f"Floor {i+1}").strip() or f"Floor {i+1}"
+                feats = (fl.get("converted") or {}).get("features") if isinstance(fl.get("converted"), dict) else fl.get("features")
+                feats, meta = _auto_tag_features(list(feats or []), fname)
+                feats = _apply_text_to_stores(feats)
+                feats = _add_room_candidates(feats, fname, meta.get("wallLayersMatched"))
+                metas.append(meta)
+                staged_floors.append({"floor": fname, "features": feats})
+            # use first floor as current converted for backward compat
+            floor_name = staged_floors[0]["floor"]
+            converted = imported_floors[0].get("converted") if isinstance(imported_floors[0].get("converted"), dict) else converted
+            converted = dict(converted)
+            converted["features"] = staged_floors[0]["features"]
+            detect_meta = metas[0] if metas else {}
+            detect_meta["needsLayerSelection"] = any(m.get("needsLayerSelection") for m in metas)
+            if detect_meta["needsLayerSelection"]:
+                detect_meta["detectionMessage"] = "Drawing may not be a floor plan. Select store layer(s) manually."
+        else:
+            converted['features'], detect_meta = _auto_tag_features(converted.get('features') or [], floor_name)
+            converted['features'] = _apply_text_to_stores(converted.get('features') or [])
+            converted['features'] = _add_room_candidates(converted['features'], floor_name, detect_meta.get('wallLayersMatched'))
+        _write_json(pdir / "converted.geojson", converted)
 
-    directory = _build_directory_from_converted(converted, floor_name, staged=staged_floors)
-    _write_json(pdir / "directory.geojson", directory)
+        directory = _build_directory_from_converted(converted, floor_name, staged=staged_floors)
+        _write_json(pdir / "directory.geojson", directory)
+        staged_meta = _write_staged_floors(pdir, staged_floors)
 
-    manifest = {
-        "id": pid,
-        "name": (name or Path(safe_source).stem or f"Project {pid}").strip(),
-        "createdAt": _now_iso(),
-        "updatedAt": _now_iso(),
-        "sourceFile": safe_source,
-        "floor": floor_name,
-        "coordinateMode": mode,
-        "placement": {
-            "unitScale": unit_scale,
-            "offsetX": offset_x,
-            "offsetY": offset_y,
-            "rotationDeg": rotation_deg,
-            "epsg": epsg,
-        },
-        "stagedFloors": staged_floors,
-        "lastView": "directory" if any(f.get('properties',{}).get('kind')=='store' for f in directory.get('features',[])) else "review",
-        "files": {
-            "source": f"source/{safe_source}",
-            "converted": "converted.geojson",
-            "directory": "directory.geojson",
+        manifest = {
+            "id": pid,
+            "name": (name or Path(safe_source).stem or f"Project {pid}").strip(),
+            "createdAt": _now_iso(),
+            "updatedAt": _now_iso(),
+            "sourceFile": safe_source,
+            "floor": floor_name,
+            "coordinateMode": mode,
+            "placement": {
+                "unitScale": unit_scale,
+                "offsetX": offset_x,
+                "offsetY": offset_y,
+                "rotationDeg": rotation_deg,
+                "epsg": epsg,
+            },
+            "stagedFloors": staged_meta,
+            "lastView": "directory" if any(f.get('properties',{}).get('kind')=='store' for f in directory.get('features',[])) else "review",
+            "files": {
+                "source": f"source/{safe_source}",
+                "converted": "converted.geojson",
+                "directory": "directory.geojson",
+            }
         }
-    }
-    _save_manifest(pid, manifest)
+        _save_manifest(pid, manifest)
+        _write_map_json(pdir, directory, manifest)
 
-    stores_count = sum(1 for f in directory.get('features',[]) if f.get('properties',{}).get('kind')=='store')
-    needs_layer_selection = bool(detect_meta.get('needsLayerSelection')) or (stores_count == 0)
-    detection_message = detect_meta.get('detectionMessage')
-    if not detection_message and stores_count == 0:
-        detection_message = "No stores detected. Select store layer(s) manually."
-    return {
-        "project": manifest,
-        "projectId": pid,
-        "storesDetected": stores_count,
-        "directory": directory,
-        "converted": converted,
-        "floors": [{"name": sf["floor"], "featureCount": len(sf.get("features") or [])} for sf in staged_floors] if staged_floors else [],
-        "needsLayerSelection": needs_layer_selection if stores_count == 0 else False,
-        "detectionMessage": detection_message if stores_count == 0 else None,
-    }
+        stores_count = sum(1 for f in directory.get('features',[]) if f.get('properties',{}).get('kind')=='store')
+        needs_layer_selection = bool(detect_meta.get('needsLayerSelection')) or (stores_count == 0)
+        detection_message = detect_meta.get('detectionMessage')
+        if not detection_message and stores_count == 0:
+            detection_message = "No stores detected. Select store layer(s) manually."
+        return {
+            "project": manifest,
+            "projectId": pid,
+            "storesDetected": stores_count,
+            "spacesDetected": stores_count,
+            "directory": directory,
+            "converted": converted,
+            "floors": [{"name": sf["floor"], "featureCount": sf["featureCount"], "file": sf["file"]} for sf in staged_meta] if staged_meta else [],
+            "needsLayerSelection": needs_layer_selection if stores_count == 0 else False,
+            "detectionMessage": detection_message if stores_count == 0 else None,
+        }
+
+    return await run_in_threadpool(_create_project_sync)
 
 
 @app.get("/api/projects")
@@ -917,15 +1153,39 @@ def get_project(project_id: str):
 def get_project_converted(project_id: str):
     p = _project_dir(project_id) / "converted.geojson"
     if not p.exists(): raise HTTPException(404, "Converted file not found")
-    return json.loads(p.read_text(encoding="utf-8"))
+    return FileResponse(p, media_type="application/geo+json")
 
 
 @app.get("/api/projects/{project_id}/directory.geojson")
 def get_project_directory(project_id: str):
     p = _project_dir(project_id) / "directory.geojson"
     if not p.exists(): raise HTTPException(404, "Directory file not found")
-    return json.loads(p.read_text(encoding="utf-8"))
+    return FileResponse(p, media_type="application/geo+json")
 
+
+@app.get("/api/projects/{project_id}/map.json")
+def get_project_map(project_id: str):
+    """Canonical schema-v2 map document; migrates old projects on read without writing."""
+    pdir = _project_dir(project_id)
+    p = pdir / "map.json"
+    if p.exists():
+        return FileResponse(p, media_type="application/json")
+    dir_path = pdir / "directory.geojson"
+    if not dir_path.exists():
+        raise HTTPException(404, "No map.json or directory.geojson found for project")
+    return _map_document(_read_json(dir_path, {}), _load_manifest(project_id))
+
+
+
+@app.get("/api/projects/{project_id}/floors/{floor_file}")
+def get_project_floor(project_id: str, floor_file: str):
+    pdir = _project_dir(project_id)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+\.geojson", floor_file or ""):
+        raise HTTPException(400, "Invalid floor file name")
+    target = _floor_file_path(pdir, f"floors/{floor_file}")
+    if not target or not target.exists():
+        raise HTTPException(404, "Floor file not found")
+    return FileResponse(target, media_type="application/geo+json")
 
 
 @app.get("/api/projects/{project_id}/model")
@@ -933,16 +1193,47 @@ def get_project_model(project_id: str, prefix: str | None = None):
     pdir = _project_dir(project_id)
     if not pdir.exists():
         raise HTTPException(404, "Project not found")
+    from model_builder import build_model_for_project, build_model_from_directory
+    candidates = []
     try:
-        from model_builder import build_model_for_project
-        model = build_model_for_project(pdir, prefix_pattern=prefix)
-    except FileNotFoundError as exc:
-        raise HTTPException(404, str(exc))
-    except ValueError as exc:
-        raise HTTPException(422, str(exc))
+        dxf_model = build_model_for_project(pdir, prefix_pattern=prefix)
+        if dxf_model and dxf_model.get("floors"):
+            candidates.append(dxf_model)
+    except (FileNotFoundError, ValueError):
+        pass
     except Exception as exc:
         raise HTTPException(500, f"Model build failed: {exc}")
+
+    dir_path = pdir / "directory.geojson"
+    if dir_path.exists():
+        try:
+            dir_model = build_model_from_directory(_read_json(dir_path, {}))
+            if dir_model.get("floors"):
+                candidates.append(dir_model)
+        except Exception:
+            pass
+
+    if not candidates:
+        raise HTTPException(404, "No source DXF or directory.geojson found for project")
+
+    def _space_count(m: dict) -> int:
+        return sum(len(f.get("spaces") or f.get("stores") or []) for f in (m.get("floors") or []))
+
+    # Prefer the richer model: the reviewed directory usually has more spaces than raw DXF roles.
+    model = max(candidates, key=_space_count)  # max keeps the first candidate on ties (DXF wins)
+    manifest = _load_manifest(project_id)
+    if not model.get("building"):
+        model["building"] = {k: manifest.get(k) for k in ("id", "name") if manifest.get(k)}
     return model
+
+
+@app.delete("/api/projects/{project_id}")
+def delete_project(project_id: str):
+    pdir = _project_dir(project_id)
+    if not pdir.exists():
+        raise HTTPException(404, "Project not found")
+    shutil.rmtree(pdir)
+    return {"ok": True, "deleted": project_id}
 
 @app.post("/api/projects/save")
 def save_project_alias(payload: dict = Body(...)):
@@ -962,8 +1253,9 @@ def update_project(project_id: str, payload: dict = Body(...)):
         manifest["floor"] = payload["floor"].strip() or manifest.get("floor") or "L1"
     if "placement" in payload and isinstance(payload["placement"], dict):
         manifest["placement"] = {**(manifest.get("placement") or {}), **payload["placement"]}
+    pdir = _project_dir(project_id)
     if "stagedFloors" in payload and isinstance(payload["stagedFloors"], list):
-        manifest["stagedFloors"] = payload["stagedFloors"]
+        manifest["stagedFloors"] = _write_staged_floors(pdir, payload["stagedFloors"], existing=manifest.get("stagedFloors"))
     if "lastView" in payload and payload["lastView"] in ("directory","review"):
         manifest["lastView"] = payload["lastView"]
     if "storeLayerNames" in payload and isinstance(payload["storeLayerNames"], list):
@@ -971,7 +1263,6 @@ def update_project(project_id: str, payload: dict = Body(...)):
     if "wallLayerNames" in payload and isinstance(payload["wallLayerNames"], list):
         manifest["wallLayerNames"] = [str(x) for x in payload["wallLayerNames"]]
 
-    pdir = _project_dir(project_id)
     if "converted" in payload and isinstance(payload["converted"], dict):
         _write_json(pdir / "converted.geojson", payload["converted"])
     if "directory" in payload and isinstance(payload["directory"], dict):
@@ -980,6 +1271,8 @@ def update_project(project_id: str, payload: dict = Body(...)):
         _write_json(pdir / "directory-export.json", payload["directoryExport"])
 
     _save_manifest(project_id, manifest)
+    if "directory" in payload and isinstance(payload["directory"], dict):
+        _write_map_json(pdir, payload["directory"], manifest)
     return {"ok": True, "project": manifest}
 
 
@@ -995,7 +1288,8 @@ def build_project_directory(project_id: str, payload: dict = Body({})):
         _write_json(pdir / "converted.geojson", converted)
     floor = (payload.get("floor") or manifest.get("floor") or "L1")
     floor = str(floor).strip() or "L1"
-    staged = payload.get("stagedFloors") if isinstance(payload.get("stagedFloors"), list) else (manifest.get("stagedFloors") or [])
+    raw_staged = payload.get("stagedFloors") if isinstance(payload.get("stagedFloors"), list) else (manifest.get("stagedFloors") or [])
+    staged_loaded = _load_staged_floors(pdir, raw_staged)
     store_layer_names = payload.get("storeLayerNames") if isinstance(payload.get("storeLayerNames"), list) else manifest.get("storeLayerNames")
     wall_layer_names = payload.get("wallLayerNames") if isinstance(payload.get("wallLayerNames"), list) else manifest.get("wallLayerNames")
     if wall_layer_names is not None:
@@ -1003,20 +1297,53 @@ def build_project_directory(project_id: str, payload: dict = Body({})):
     if store_layer_names or wall_layer_names:
         if store_layer_names:
             manifest["storeLayerNames"] = [str(x) for x in store_layer_names]
+        sl_arg = [str(x) for x in store_layer_names] if store_layer_names else None
+        wl_arg = [str(x) for x in wall_layer_names] if wall_layer_names else None
         converted['features'], _detect_meta = _auto_tag_features(
             converted.get('features') or [], floor,
-            store_layer_names=[str(x) for x in store_layer_names] if store_layer_names else None,
-            wall_layer_names=[str(x) for x in wall_layer_names] if wall_layer_names else None,
+            store_layer_names=sl_arg,
+            wall_layer_names=wl_arg,
         )
         _write_json(pdir / "converted.geojson", converted)
-    directory = _build_directory_from_converted(converted, floor, staged=staged)
+        for sf in staged_loaded:
+            sf_floor = str(sf.get("floor") or floor)
+            sf["features"], _ = _auto_tag_features(
+                sf.get("features") or [], sf_floor,
+                store_layer_names=sl_arg,
+                wall_layer_names=wl_arg,
+            )
+    # Reconstruct rooms from wall linework (idempotent), so older projects get rooms too.
+    converted['features'] = _add_room_candidates(converted.get('features') or [], floor, wall_layer_names)
+    for sf in staged_loaded:
+        sf["features"] = _add_room_candidates(sf.get("features") or [], str(sf.get("floor") or floor), wall_layer_names)
+    _write_json(pdir / "converted.geojson", converted)
+    directory = _build_directory_from_converted(converted, floor, staged=staged_loaded)
     _write_json(pdir / "directory.geojson", directory)
     manifest["floor"] = floor
-    manifest["stagedFloors"] = staged
+    manifest["stagedFloors"] = _write_staged_floors(pdir, staged_loaded, existing=manifest.get("stagedFloors"))
     manifest["lastView"] = "directory"
     _save_manifest(project_id, manifest)
+    _write_map_json(pdir, directory, manifest)
     stores_count = sum(1 for f in directory.get('features',[]) if f.get('properties',{}).get('kind')=='store')
-    return {"ok": True, "project": manifest, "directory": directory, "storesDetected": stores_count}
+    return {"ok": True, "project": manifest, "directory": directory, "storesDetected": stores_count, "spacesDetected": stores_count}
+
+
+@app.get("/api/projects/{project_id}/snapshots")
+def list_snapshots(project_id: str):
+    _load_manifest(project_id)
+    snap_dir = _project_dir(project_id) / "snapshots"
+    items = []
+    if snap_dir.exists():
+        for f in sorted(snap_dir.glob("*.json"), reverse=True):
+            data = _read_json(f, {})
+            if not isinstance(data, dict):
+                continue
+            items.append({
+                "snapshotId": data.get("snapshotId", f.stem),
+                "name": data.get("name", f.stem),
+                "createdAt": data.get("createdAt"),
+            })
+    return {"snapshots": items}
 
 
 @app.post("/api/projects/{project_id}/snapshot")
@@ -1084,7 +1411,7 @@ def classify_layers(payload: dict = Body(...)):
             if not gemini_key:
                 raise HTTPException(400, "GEMINI_API_KEY is not set.")
             model = os.environ.get("GEMINI_MODEL", "gemini-1.5-flash")
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={gemini_key}"
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             body = {
                 "contents": [{"parts": [{"text": prompt}]}],
                 "generationConfig": {"temperature": 0.1, "maxOutputTokens": 1200},
@@ -1092,7 +1419,10 @@ def classify_layers(payload: dict = Body(...)):
             req = urllib.request.Request(
                 url,
                 data=json.dumps(body).encode("utf-8"),
-                headers={"content-type": "application/json"},
+                headers={
+                    "content-type": "application/json",
+                    "x-goog-api-key": gemini_key,
+                },
                 method="POST",
             )
             with urllib.request.urlopen(req, timeout=30) as resp:
@@ -1168,7 +1498,7 @@ async def trace_suggest(file: UploadFile = File(...)):
     if content_type not in ("image/png", "image/jpeg", "image/webp"):
         # try to guess
         suffix = Path(file.filename or "").suffix.lower()
-        content_type = {" .jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(suffix, "image/png")
+        content_type = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}.get(suffix, "image/png")
 
     b64 = base64.b64encode(data).decode("ascii")
     prompt = (
@@ -1200,9 +1530,12 @@ async def trace_suggest(file: UploadFile = File(...)):
         },
         method="POST",
     )
-    try:
+    def _call_anthropic():
         with urllib.request.urlopen(req, timeout=60) as resp:
-            out = json.loads(resp.read().decode("utf-8"))
+            return json.loads(resp.read().decode("utf-8"))
+
+    try:
+        out = await run_in_threadpool(_call_anthropic)
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", errors="ignore")[:500]
         raise HTTPException(502, f"AI API error: {detail}")
